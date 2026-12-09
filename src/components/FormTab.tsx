@@ -1073,57 +1073,56 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
   }
 
   return (
-    <div className="space-y-4 max-w-full mx-auto pb-10">
+    <div className="space-y-5 max-w-full mx-auto pb-8">
       {editMode && (
-        <div className="space-y-4">
-          <Card className="bg-primary/5 border-primary/20 shadow-sm overflow-hidden">
-            <div className="h-1 bg-primary w-full"></div>
-            <CardContent className="pt-6 pb-4">
-              <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-lg font-semibold text-primary flex items-center gap-2">
-                    <RefreshCw className="w-5 h-5" />
-                    Round Selection
-                  </h3>
-                  <p className="text-xs text-slate-500">Initiating a new round will generate a fresh response link for the model.</p>
-                </div>
-                <div className="flex gap-2 bg-white p-1 rounded-lg border shadow-sm self-stretch md:self-auto overflow-x-auto">
-                  {['1', '2', '3', '4', '5'].map((r) => (
-                    <Button 
-                      key={r}
-                      type="button"
-                      variant={currentRound === r ? 'default' : 'ghost'}
-                      size="sm"
-                      onClick={() => {
-                        setCurrentRound(r);
-                        // Update URL without reload to keep experience smooth, but FormTab's mount logic might not trigger
-                        // since we use key={window.location.search} in App.tsx, we SHOULD update search params
-                        const url = new URL(window.location.href);
-                        url.searchParams.set('round', r);
-                        window.history.pushState({}, '', url);
-                        
-                        // Manually trigger reload for the new round
-                        if (existingSubmissionId) {
-                          loadExistingSubmission(existingSubmissionId, r);
-                        }
-                      }}
-                      className={`flex-1 md:w-20 rounded-md transition-all ${currentRound === r ? 'shadow-md' : ''}`}
-                    >
-                      Round {r}
-                    </Button>
-                  ))}
-                </div>
+        <div className="space-y-3">
+          <div className="rounded-xl bg-white border border-[#e8dfe2] p-5 shadow-xs">
+            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div>
+                <h3 className="text-base font-semibold text-[#231b1e] flex items-center gap-2">
+                  <RefreshCw className="w-4 h-4 text-[#8a3546]" />
+                  Round Selection
+                </h3>
+                <p className="text-xs text-[#6b5c61] mt-0.5">
+                  Select a round to update details or initiate the next fitting stage.
+                </p>
               </div>
-            </CardContent>
-          </Card>
+              <div className="flex gap-1 bg-[#f5f1f2] p-1 rounded-lg border border-[#e8dfe2] self-stretch md:self-auto">
+                {['1', '2', '3', '4', '5'].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => {
+                      setCurrentRound(r);
+                      const url = new URL(window.location.href);
+                      url.searchParams.set('round', r);
+                      window.history.pushState({}, '', url);
+                      if (existingSubmissionId) {
+                        loadExistingSubmission(existingSubmissionId, r);
+                      }
+                    }}
+                    className={`flex-1 md:w-20 py-1.5 px-3 text-xs font-semibold rounded-md transition-all whitespace-nowrap cursor-pointer ${
+                      currentRound === r
+                        ? 'bg-[#8a3546] text-white shadow-xs'
+                        : 'text-[#5b4d52] hover:text-[#231b1e] hover:bg-white/70'
+                    }`}
+                  >
+                    Round {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
 
-          <Card className="bg-amber-50 border-amber-200">
-            <CardContent className="py-2 flex items-center justify-between">
-              <p className="text-xs font-medium text-amber-800">
-                <Badge variant="outline" className="mr-2 bg-amber-100 border-amber-300 uppercase">EDIT MODE</Badge>
-                Updating Style <strong>{styleNo}</strong>. Submit to record data and notify models.
-              </p>
-              <Button variant="ghost" size="sm" onClick={() => {
+          <div className="rounded-xl bg-amber-50/90 border border-amber-200 px-4 py-2.5 flex items-center justify-between gap-3">
+            <p className="text-xs font-medium text-amber-900">
+              <span className="font-bold mr-1.5">Edit Mode:</span>
+              Updating Style <strong className="font-mono">{styleNo}</strong> · Round {currentRound}
+            </p>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
                 window.history.pushState({}, '', window.location.origin);
                 setEditMode(false);
                 setCurrentRound('1');
@@ -1133,249 +1132,243 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
                 setSharedColor('');
                 setSharedSize('');
                 setAssignments([]);
-              }} className="text-amber-700 hover:bg-amber-100">Cancel</Button>
-            </CardContent>
-          </Card>
+              }}
+              className="h-7 px-3 text-xs text-amber-800 hover:bg-amber-100"
+            >
+              Cancel Edit
+            </Button>
+          </div>
         </div>
       )}
 
-      {/* Auth Section */}
-      <Card className="shadow-sm border-primary/20 bg-primary/5">
-        <CardContent className="py-4 flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            {user ? (
-              <>
-                <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold">
-                  {user.displayName?.[0] || user.email?.[0] || 'U'}
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-slate-900">Signed in as {user.displayName || 'Authorized Admin'}</p>
-                  <p className="text-[10px] text-slate-500">Notifications will be sent using: {user.email}</p>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="h-10 w-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
-                  <Info className="w-5 h-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-slate-900">Admin Authentication</p>
-                  <p className="text-[10px] text-slate-500">Sign in to send notifications from your name and track your submissions.</p>
-                </div>
-              </>
-            )}
-          </div>
+      {/* Compact Admin Bar */}
+      <div className="rounded-xl bg-white border border-[#e8dfe2] px-5 py-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3">
           {user ? (
-            <Button variant="outline" size="sm" onClick={handleLogout} className="h-8 text-[11px]">Sign Out</Button>
+            <>
+              <div className="h-9 w-9 rounded-lg bg-[#fcecee] text-[#8a3546] flex items-center justify-center font-semibold text-sm shrink-0">
+                {user.displayName?.[0] || user.email?.[0] || 'A'}
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-[#231b1e]">
+                  {user.displayName || 'Authorized Admin'}
+                </p>
+                <p className="text-xs text-[#6b5c61]">{user.email}</p>
+              </div>
+            </>
           ) : (
-            <Button onClick={handleLogin} size="sm" className="h-9 px-6 font-medium">Sign in with Google</Button>
+            <>
+              <div className="h-9 w-9 rounded-lg bg-[#f5f1f2] text-[#6b5c61] flex items-center justify-center shrink-0">
+                <User className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-[#231b1e]">Admin Sign In</p>
+                <p className="text-xs text-[#6b5c61]">Sign in to send notifications under your account.</p>
+              </div>
+            </>
           )}
-        </CardContent>
-      </Card>
+        </div>
+        {user ? (
+          <Button variant="outline" size="sm" onClick={handleLogout} className="h-8 px-4 text-xs border-[#dfd4d8] text-[#4c3e43] hover:bg-[#faf6f7]">
+            Sign Out
+          </Button>
+        ) : (
+          <Button onClick={handleLogin} size="sm" className="h-8 px-4 text-xs bg-[#2b2024] hover:bg-[#3f3035] text-white">
+            Sign in with Google
+          </Button>
+        )}
+      </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4 relative">
+      <form onSubmit={handleSubmit} className="space-y-5 relative">
         {loadingData && (
-          <div className="absolute inset-0 z-50 bg-white/60 backdrop-blur-[1px] flex flex-col items-center justify-center rounded-xl min-h-[400px]">
-            <Loader2 className="w-10 h-10 animate-spin text-primary mb-4" />
-            <p className="text-slate-600 font-medium animate-pulse">Loading previous round data...</p>
+          <div className="absolute inset-0 z-50 bg-white/75 backdrop-blur-xs flex flex-col items-center justify-center rounded-xl min-h-[360px]">
+            <Loader2 className="w-8 h-8 animate-spin text-[#8a3546] mb-3" />
+            <p className="text-sm text-[#4c3e43] font-medium">Loading round details...</p>
           </div>
         )}
-        {/* Sample Type Card - Always visible and editable */}
-        <Card className="shadow-sm">
-          <CardContent className="pt-6">
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <Label className="text-base font-normal text-slate-900">
-                  Type of Sample <span className="text-destructive ml-0.5">*</span>
-                </Label>
-                {editMode && (
-                  <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-[10px]">
-                    Editable
-                  </Badge>
-                )}
-              </div>
-              <Input 
-                placeholder="e.g. Proto / Fit / PPS" 
-                value={typeOfSample} 
+
+        {/* Section 1: Sample Specification */}
+        <div className="rounded-xl bg-white border border-[#e8dfe2] p-6 shadow-xs space-y-5">
+          <div className="border-b border-[#f0e8eb] pb-3 flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-[#231b1e] tracking-tight">
+              Sample Details
+            </h2>
+            {editMode && (
+              <span className="text-xs font-medium text-amber-700">Editing Round {currentRound}</span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {/* Type of Sample */}
+            <div className="space-y-2">
+              <Label className="text-xs font-semibold text-[#4c3e43]">
+                Type of Sample <span className="text-[#c8323e]">*</span>
+              </Label>
+              <Input
+                placeholder="e.g. Proto / Fit / PPS / Long Sleeve T-Shirts"
+                value={typeOfSample}
                 onChange={e => setTypeOfSample(e.target.value)}
-                className="border-0 border-b border-slate-200 rounded-none px-0 focus-visible:ring-0 focus-visible:border-primary transition-all bg-transparent h-10 text-base shadow-none"
+                className="h-10 rounded-lg border-[#dfd4d8] bg-white px-3.5 text-sm text-[#231b1e] placeholder:text-[#a29398] focus-visible:ring-2 focus-visible:ring-[#efa4a9]/40 focus-visible:border-[#8a3546] shadow-none"
                 required
               />
             </div>
-          </CardContent>
-        </Card>
 
-        {/* Style No Card - Read only in Edit Mode */}
-        <Card className="shadow-sm">
-          <CardContent className="pt-6">
-            <div className="space-y-4">
-              <div className="flex justify-between items-center">
-                <Label className="text-base font-normal text-slate-900">
-                  Style Number <span className="text-destructive ml-0.5">*</span>
+            {/* Style Number */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold text-[#4c3e43]">
+                  Style Number <span className="text-[#c8323e]">*</span>
                 </Label>
                 {styleNo && !editMode && (
                   <button
                     type="button"
                     onClick={() => setShowTabSelector(!showTabSelector)}
-                    className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold underline flex items-center gap-1"
+                    className="text-xs font-medium text-[#8a3546] hover:underline cursor-pointer"
                   >
-                    {showTabSelector ? "Hide Tab Selector" : "Change Sheet Tab"}
+                    {showTabSelector ? 'Hide Sheet Tab' : 'Change Sheet Tab'}
                   </button>
                 )}
               </div>
-              
-              <Input 
-                placeholder="e.g. CB-101, SHW-01, PANTY-02" 
-                value={styleNo} 
+              <Input
+                placeholder="e.g. AT-34, CB-101, 2BD-7"
+                value={styleNo}
                 onChange={e => {
                   const val = e.target.value;
                   setStyleNo(val);
                   if (!isCustomTab && val) {
                     const detected = getSeriesFromStyleNumber(val);
                     setSelectedTabName(detected);
-                    if (detected === "General") {
+                    if (detected === 'General') {
                       setShowTabSelector(true);
                     }
                   }
                 }}
                 readOnly={editMode}
-                className={`border-0 border-b border-slate-200 rounded-none px-0 focus-visible:ring-0 focus-visible:border-primary transition-all bg-transparent h-10 text-base shadow-none ${editMode ? 'opacity-70 font-semibold' : ''}`}
+                className={`h-10 rounded-lg border-[#dfd4d8] bg-white px-3.5 text-sm font-mono text-[#231b1e] placeholder:font-sans placeholder:text-[#a29398] focus-visible:ring-2 focus-visible:ring-[#efa4a9]/40 focus-visible:border-[#8a3546] shadow-none ${
+                  editMode ? 'bg-[#faf6f7] text-[#6b5c61] font-semibold' : ''
+                }`}
                 required
               />
+            </div>
+          </div>
 
-              {/* Sheet Tab Notification & Selection */}
-              {styleNo && (
-                <div className="space-y-2 pt-1">
-                  {/* Default / Quick Notice */}
-                  {(!showTabSelector && (selectedTabName || getSeriesFromStyleNumber(styleNo)) !== 'General') ? (
-                    <div className="flex items-center justify-between bg-slate-50 p-2.5 rounded-lg border text-xs text-slate-600">
-                      <span>
-                        Will be saved in Sheet Tab: <strong className="text-primary font-semibold">"{isCustomTab && customTabName ? customTabName : (selectedTabName || getSeriesFromStyleNumber(styleNo))}"</strong>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowTabSelector(true)}
-                        className="text-[11px] font-medium text-indigo-600 hover:underline"
-                      >
-                        Change Tab
-                      </button>
-                    </div>
-                  ) : null}
+          {/* Sheet Tab Routing */}
+          {styleNo && (
+            <div className="pt-1">
+              {!showTabSelector && (selectedTabName || getSeriesFromStyleNumber(styleNo)) !== 'General' ? (
+                <div className="flex items-center justify-between bg-[#faf6f7] px-3.5 py-2 rounded-lg border border-[#ede4e7] text-xs text-[#5b4d52]">
+                  <span>
+                    Target Sheet Tab:{' '}
+                    <strong className="text-[#8a3546] font-semibold">
+                      {isCustomTab && customTabName
+                        ? customTabName
+                        : selectedTabName || getSeriesFromStyleNumber(styleNo)}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowTabSelector(true)}
+                    className="text-xs font-medium text-[#8a3546] hover:underline cursor-pointer"
+                  >
+                    Change
+                  </button>
+                </div>
+              ) : null}
 
-                  {/* Dropdown Box when style is General or user toggles Change Tab */}
-                  {(showTabSelector || (selectedTabName || getSeriesFromStyleNumber(styleNo)) === 'General') && !editMode && (
-                    <div className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-3 animate-in fade-in duration-200">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-indigo-950">
-                          <Info className="w-4 h-4 text-indigo-600" />
-                          <span>Select Target Sheet Tab for this Style:</span>
-                        </div>
-                        <Badge className="bg-indigo-600 text-white font-medium text-[10px]">
-                          Target Tab: {isCustomTab && customTabName ? customTabName : (selectedTabName || "General")}
-                        </Badge>
+              {(showTabSelector || (selectedTabName || getSeriesFromStyleNumber(styleNo)) === 'General') && !editMode && (
+                <div className="p-4 rounded-lg border border-[#e6cfd4] bg-[#fdf9fa] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#3a262c]">
+                      Select Target Sheet Tab
+                    </span>
+                    <span className="text-xs font-medium text-[#8a3546]">
+                      {isCustomTab && customTabName ? customTabName : selectedTabName || 'General'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Select
+                      value={isCustomTab ? 'CUSTOM' : selectedTabName || 'General'}
+                      onValueChange={(val) => {
+                        if (val === 'CUSTOM') {
+                          setIsCustomTab(true);
+                        } else {
+                          setIsCustomTab(false);
+                          setSelectedTabName(val);
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-9 bg-white text-xs border-[#dfd4d8] font-medium">
+                        <SelectValue placeholder="Choose Sheet Tab..." />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-72">
+                        <SelectItem value="CUSTOM" className="text-xs font-semibold text-[#8a3546] bg-[#fcecee]/60 border-b border-[#f0e2e5]">
+                          + Type Custom Tab Name...
+                        </SelectItem>
+                        {PRESET_SHEET_TABS.map((tab) => (
+                          <SelectItem key={tab} value={tab} className="text-xs font-medium text-[#231b1e]">
+                            {tab}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+
+                    {isCustomTab ? (
+                      <Input
+                        placeholder="Enter Tab Name (e.g. Shapewear)"
+                        value={customTabName}
+                        onChange={(e) => setCustomTabName(e.target.value)}
+                        className="h-9 bg-white text-xs border-[#dfd4d8] font-medium"
+                        autoFocus
+                      />
+                    ) : (
+                      <div className="flex items-center text-xs text-[#5b4d52] bg-white px-3 rounded-md border border-[#ede4e7]">
+                        Saving to <strong className="text-[#231b1e] ml-1">{selectedTabName || 'General'}</strong>
                       </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <Select
-                          value={isCustomTab ? "CUSTOM" : (selectedTabName || "General")}
-                          onValueChange={(val) => {
-                            if (val === "CUSTOM") {
-                              setIsCustomTab(true);
-                            } else {
-                              setIsCustomTab(false);
-                              setSelectedTabName(val);
-                            }
-                          }}
-                        >
-                          <SelectTrigger className="h-9 bg-white text-xs border-indigo-200 font-medium">
-                            <SelectValue placeholder="Choose Sheet Tab (e.g. Shapewear, Panty)..." />
-                          </SelectTrigger>
-                          <SelectContent className="max-h-72">
-                            <SelectItem value="CUSTOM" className="text-xs font-bold text-indigo-700 bg-indigo-50 border-b border-indigo-100">
-                              ✏️ + Type Custom Tab Name...
-                            </SelectItem>
-                            {PRESET_SHEET_TABS.map((tab) => (
-                              <SelectItem key={tab} value={tab} className="text-xs font-medium text-slate-800">
-                                {tab === "Shapewear" && "🩱 "}
-                                {tab === "Panty" && "🩲 "}
-                                {tab === "Bra" && "👙 "}
-                                {tab === "Panty Packs" && "📦 "}
-                                {tab === "General" && "📁 "}
-                                {!["Shapewear", "Panty", "Bra", "Panty Packs", "General"].includes(tab) && "📑 "}
-                                {tab}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-
-                        {isCustomTab ? (
-                          <Input
-                            placeholder="Enter Tab Name (e.g. Shapewear)"
-                            value={customTabName}
-                            onChange={(e) => setCustomTabName(e.target.value)}
-                            className="h-9 bg-white text-xs border-indigo-300 font-semibold"
-                            autoFocus
-                          />
-                        ) : (
-                          <div className="flex items-center text-[11px] text-slate-600 bg-white/70 px-2.5 rounded border border-indigo-100">
-                            Saving to: <strong className="text-indigo-700 ml-1">"{selectedTabName || 'General'}"</strong>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               )}
             </div>
-          </CardContent>
-        </Card>
+          )}
 
-        {/* Sample Garment Photo Attachment Card */}
-        <Card className="shadow-sm border-indigo-100 bg-gradient-to-br from-white to-indigo-50/20">
-          <CardHeader className="py-4 px-6 pb-2">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-                <Camera className="w-4 h-4 text-indigo-600" />
-                Sample Garment Attachment (Photo / Camera)
-              </CardTitle>
-              <Badge variant="outline" className="text-[10px] font-bold bg-white text-indigo-700 border-indigo-200">
-                Sheet Column: {SAMPLE_PHOTO_COLUMNS[currentRound] || 'BI'} (Round {currentRound})
-              </Badge>
+          {/* Sample Garment Photo (Clean — helper text removed as requested) */}
+          <div className="pt-2 border-t border-[#f0e8eb]">
+            <div className="flex items-center justify-between mb-3">
+              <Label className="text-xs font-semibold text-[#4c3e43] flex items-center gap-1.5">
+                <Camera className="w-3.5 h-3.5 text-[#8a3546]" />
+                Sample Garment Photo
+              </Label>
             </div>
-            <CardDescription className="text-[11px] text-slate-500">
-              Attach a photo of the sample garment. This image is sent in the notification email to models, displays in their feedback form, and embeds into Google Sheet Column <strong>{SAMPLE_PHOTO_COLUMNS[currentRound] || 'BI'}</strong>.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="px-6 pb-6 pt-2">
-            {/* Hidden inputs for camera capture & file picker */}
-            <input 
-              type="file" 
-              ref={cameraInputRef} 
-              accept="image/*" 
-              capture="environment" 
-              className="hidden" 
-              onChange={(e) => handleSamplePhotoChange(e.target.files)} 
+
+            <input
+              type="file"
+              ref={cameraInputRef}
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => handleSamplePhotoChange(e.target.files)}
             />
-            <input 
-              type="file" 
-              ref={fileInputRef} 
-              accept="image/jpeg,image/png,image/jpg,image/webp" 
-              className="hidden" 
-              onChange={(e) => handleSamplePhotoChange(e.target.files)} 
+            <input
+              type="file"
+              ref={fileInputRef}
+              accept="image/jpeg,image/png,image/jpg,image/webp"
+              className="hidden"
+              onChange={(e) => handleSamplePhotoChange(e.target.files)}
             />
 
             {!samplePhoto ? (
-              <div className="flex flex-wrap items-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-3">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   onClick={() => cameraInputRef.current?.click()}
                   disabled={uploadingSample}
-                  className="h-9 px-4 text-xs font-semibold border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 flex items-center gap-1.5"
+                  className="h-9 px-4 text-xs font-semibold border-[#dfd4d8] hover:bg-[#fcecee]/60 hover:border-[#efa4a9] text-[#231b1e] flex items-center gap-2"
                 >
-                  <Camera className="w-4 h-4 text-indigo-600" />
-                  Take Photo (Camera)
+                  <Camera className="w-3.5 h-3.5 text-[#8a3546]" />
+                  Take Photo
                 </Button>
 
                 <Button
@@ -1384,71 +1377,69 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
                   size="sm"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploadingSample}
-                  className="h-9 px-4 text-xs font-semibold border-slate-200 hover:bg-slate-50 text-slate-700 flex items-center gap-1.5"
+                  className="h-9 px-4 text-xs font-semibold border-[#dfd4d8] hover:bg-[#faf6f7] text-[#231b1e] flex items-center gap-2"
                 >
-                  <Paperclip className="w-4 h-4 text-slate-500" />
-                  Upload Image (JPG / PNG)
+                  <Paperclip className="w-3.5 h-3.5 text-[#6b5c61]" />
+                  Upload Image
                 </Button>
 
                 {uploadingSample && (
-                  <div className="flex items-center gap-1.5 text-xs text-indigo-600 animate-pulse">
+                  <div className="flex items-center gap-1.5 text-xs text-[#8a3546]">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Processing photo...</span>
+                    <span>Processing image...</span>
                   </div>
                 )}
               </div>
             ) : (
-              <div className="p-3 bg-white rounded-xl border border-indigo-200 shadow-sm flex items-center justify-between gap-4">
+              <div className="p-3 bg-[#faf6f7] rounded-lg border border-[#e8dfe2] flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div 
+                  <div
                     onClick={() => setSampleZoomOpen(true)}
-                    className="relative group cursor-pointer shrink-0 w-16 h-16 rounded-lg overflow-hidden border border-slate-200 bg-slate-100"
+                    className="relative group cursor-pointer shrink-0 w-14 h-14 rounded-lg overflow-hidden border border-[#dfd4d8] bg-white"
                   >
-                    <img 
-                      src={samplePhoto.dataUrl} 
-                      alt={samplePhoto.name} 
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform" 
+                    <img
+                      src={samplePhoto.dataUrl}
+                      alt={samplePhoto.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                      referrerPolicy="no-referrer"
                     />
                     <div className="absolute inset-0 bg-black/30 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                       <ZoomIn className="w-4 h-4 text-white" />
                     </div>
                   </div>
 
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <p className="text-xs font-bold text-slate-900 truncate">{samplePhoto.name}</p>
-                      <Badge className="bg-emerald-600 text-white text-[9px] h-4 px-1.5 font-bold">Attached</Badge>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[#231b1e] truncate">{samplePhoto.name}</p>
+                    <div className="flex items-center gap-2 text-xs text-[#6b5c61] mt-0.5">
+                      <span>{samplePhoto.size ? `${Math.round(samplePhoto.size / 1024)} KB` : 'Attached'}</span>
+                      <span>·</span>
+                      <button
+                        type="button"
+                        onClick={() => setSampleZoomOpen(true)}
+                        className="font-medium text-[#8a3546] hover:underline cursor-pointer"
+                      >
+                        Preview
+                      </button>
                     </div>
-                    <p className="text-[11px] text-slate-500">
-                      {samplePhoto.size ? `${Math.round(samplePhoto.size / 1024)} KB` : 'Ready'} • Saved to Column <strong>{SAMPLE_PHOTO_COLUMNS[currentRound] || 'BI'}</strong>
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setSampleZoomOpen(true)}
-                      className="text-[11px] font-semibold text-indigo-600 hover:underline flex items-center gap-1"
-                    >
-                      <ZoomIn className="w-3 h-3" /> Click to Zoom Photo
-                    </button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     onClick={() => cameraInputRef.current?.click()}
-                    className="h-8 text-xs text-slate-600 hover:text-slate-900"
-                    title="Retake photo"
+                    className="h-8 px-2.5 text-xs text-[#5b4d52] hover:text-[#231b1e]"
                   >
-                    Retake
+                    Replace
                   </Button>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
                     onClick={() => setSamplePhoto(null)}
-                    className="h-8 w-8 text-slate-400 hover:text-destructive hover:bg-destructive/10"
+                    className="h-8 w-8 text-[#8f7e84] hover:text-[#c8323e] hover:bg-rose-50"
                     title="Remove photo"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -1456,8 +1447,23 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
                 </div>
               </div>
             )}
-          </CardContent>
-        </Card>
+          </div>
+
+          {/* Instructions / Description */}
+          <div className="pt-2 border-t border-[#f0e8eb] space-y-2">
+            <Label className="text-xs font-semibold text-[#4c3e43]">
+              Instructions / Description <span className="text-[#c8323e]">*</span>
+            </Label>
+            <textarea
+              rows={3}
+              placeholder="Enter garment description or fit instructions for models..."
+              className="w-full rounded-lg border border-[#dfd4d8] bg-white px-3.5 py-2.5 text-sm text-[#231b1e] placeholder:text-[#a29398] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#efa4a9]/40 focus-visible:border-[#8a3546] resize-none transition-all"
+              value={description}
+              onChange={e => setDescription(e.target.value)}
+              required
+            />
+          </div>
+        </div>
 
         {/* Modal Zoom for Sample Photo Preview */}
         {samplePhoto && (
@@ -1472,25 +1478,30 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
           />
         )}
 
-      {/* Assignment Section - Show model selector always */}
-      <div className="space-y-4 pt-2">
-        <Card className="shadow-sm border-dashed border-2 bg-slate-50/30">
-          <CardHeader className="py-4 px-6 pb-2">
-            <CardTitle className="text-sm font-medium text-slate-700 flex items-center gap-2">
-              <User className="w-4 h-4 text-primary" />
-              {editMode ? `Add Models for Round ${currentRound}` : 'Select Models for Assignment'}
-            </CardTitle>
-            <CardDescription className="text-[10px]">
-              {editMode 
-                ? "Switch models on or off. Adding new models will create a fresh entry for them starting from this round."
-                : "Click models to add or remove them from this request."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="px-6 pb-6 pt-2">
+        {/* Section 2: Model Selection & Assignments */}
+        <div className="rounded-xl bg-white border border-[#e8dfe2] p-6 shadow-xs space-y-5">
+          <div className="border-b border-[#f0e8eb] pb-3 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[#231b1e] tracking-tight">
+                {editMode ? `Models for Round ${currentRound}` : 'Model Assignments'}
+              </h2>
+              <p className="text-xs text-[#6b5c61] mt-0.5">
+                {editMode
+                  ? 'Toggle models to include in this fitting round.'
+                  : 'Select models below and fill in their date, color, and size.'}
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-[#8a3546] tabular-nums whitespace-nowrap">
+              {assignments.filter(a => a.modelId).length} selected
+            </span>
+          </div>
+
+          {/* Model Pool Selector */}
+          <div>
             {loadingModels ? (
               <div className="flex items-center gap-2 py-2">
-                <Loader2 className="w-3 h-3 animate-spin text-slate-400" />
-                <span className="text-[10px] text-slate-400 font-medium">Fetching model pool...</span>
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8a3546]" />
+                <span className="text-xs text-[#6b5c61]">Loading models...</span>
               </div>
             ) : (
               <div className="flex flex-wrap gap-2">
@@ -1501,278 +1512,248 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
                       key={model.id}
                       type="button"
                       onClick={() => toggleModelSelection(model)}
-                      className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all border flex items-center gap-1.5 ${
-                        isSelected 
-                          ? 'bg-indigo-600 text-white border-indigo-700 shadow-sm' 
-                          : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-400 hover:text-indigo-600'
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all border flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                        isSelected
+                          ? 'bg-[#8a3546] text-white border-[#8a3546] shadow-xs'
+                          : 'bg-[#faf6f7] text-[#4c3e43] border-[#e5d8dc] hover:border-[#efa4a9] hover:bg-[#fcecee]/60'
                       }`}
                     >
-                      {model.name}
+                      <span>{model.name}</span>
                       {isSelected && <Plus className="w-3 h-3 rotate-45" />}
                     </button>
                   );
                 })}
                 {modelPool.length === 0 && (
-                  <p className="text-xs text-slate-400 italic">No models available. Add them in the Models Tab.</p>
+                  <p className="text-xs text-[#8f7e84] italic">No models available. Add them in the Models Directory tab.</p>
                 )}
               </div>
             )}
-          </CardContent>
-        </Card>
-
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-lg font-medium text-slate-800">
-              {editMode ? `Round ${currentRound} Details` : 'Model Details & Assignments'}
-            </h3>
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="bg-indigo-50 text-indigo-700 border-indigo-200 font-bold">
-                {assignments.filter(a => a.modelId).length} Models Assigned
-              </Badge>
-            </div>
           </div>
 
+          {/* Default Color & Size Quick Fill */}
           {assignments.length > 0 && (
-            <Card className="shadow-sm border-indigo-100 bg-indigo-50/20">
-              <CardHeader className="py-4 px-6 border-b border-indigo-50 flex flex-row items-center justify-between">
-                <div>
-                  <CardTitle className="text-sm font-semibold text-indigo-800 flex items-center gap-2">
-                    <RefreshCw className="w-4 h-4" />
-                    Default Details
-                  </CardTitle>
-                  <CardDescription className="text-[10px] text-indigo-600/70">Used as starting values for new rows. Use "Apply" to update existing ones.</CardDescription>
-                </div>
-              </CardHeader>
-              <CardContent className="px-6 py-6 pt-6">
-                <div className="grid gap-6 md:grid-cols-2">
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center">
-                      <Label className="text-[10px] uppercase tracking-wider font-bold text-slate-500">Default Color</Label>
-                      <button 
-                        type="button" 
-                        onClick={() => setAssignments(prev => prev.map(a => ({ ...a, color: sharedColor })))}
-                        className="text-[9px] font-bold text-indigo-600 hover:underline"
-                      >
-                        Apply to All
-                      </button>
-                    </div>
-                    <Input 
-                      placeholder="e.g. Navy" 
-                      value={sharedColor} 
-                      onChange={e => setSharedColor(e.target.value)}
-                      className="border-0 border-b border-indigo-200 rounded-none px-0 focus-visible:ring-0 shadow-none focus-visible:border-indigo-600 transition-all h-10 bg-transparent text-base font-medium"
-                    />
+            <div className="rounded-lg bg-[#faf6f7] border border-[#ede4e7] p-4">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-xs font-semibold text-[#3a262c]">Quick Fill Defaults</span>
+                <span className="text-[11px] text-[#6b5c61]">Apply a shared color or size to all selected models</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <Label className="text-xs font-medium text-[#5b4d52]">Default Color</Label>
+                    <button
+                      type="button"
+                      onClick={() => setAssignments(prev => prev.map(a => ({ ...a, color: sharedColor })))}
+                      className="text-xs font-semibold text-[#8a3546] hover:underline cursor-pointer"
+                    >
+                      Apply to all
+                    </button>
                   </div>
+                  <Input
+                    placeholder="e.g. Pink, Black, Navy"
+                    value={sharedColor}
+                    onChange={e => setSharedColor(e.target.value)}
+                    className="h-9 rounded-md border-[#dfd4d8] bg-white px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-[#efa4a9]/40 focus-visible:border-[#8a3546] shadow-none"
+                  />
+                </div>
 
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center">
-                      <Label className="text-[10px] uppercase tracking-wider font-bold text-slate-500">Default Size</Label>
-                      <button 
-                        type="button" 
-                        onClick={() => setAssignments(prev => prev.map(a => ({ ...a, size: sharedSize })))}
-                        className="text-[9px] font-bold text-indigo-600 hover:underline"
-                      >
-                        Apply to All
-                      </button>
-                    </div>
-                    <Input 
-                      placeholder="e.g. Medium" 
-                      value={sharedSize} 
-                      onChange={e => setSharedSize(e.target.value)}
-                      className="border-0 border-b border-indigo-200 rounded-none px-0 focus-visible:ring-0 shadow-none focus-visible:border-indigo-600 transition-all h-10 bg-transparent text-base font-medium"
-                    />
+                <div className="space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <Label className="text-xs font-medium text-[#5b4d52]">Default Size</Label>
+                    <button
+                      type="button"
+                      onClick={() => setAssignments(prev => prev.map(a => ({ ...a, size: sharedSize })))}
+                      className="text-xs font-semibold text-[#8a3546] hover:underline cursor-pointer"
+                    >
+                      Apply to all
+                    </button>
                   </div>
+                  <Input
+                    placeholder="e.g. S, M, L, XL, XXL"
+                    value={sharedSize}
+                    onChange={e => setSharedSize(e.target.value)}
+                    className="h-9 rounded-md border-[#dfd4d8] bg-white px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-[#efa4a9]/40 focus-visible:border-[#8a3546] shadow-none"
+                  />
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </div>
           )}
 
-          <div className="space-y-3">
+          {/* Assigned Models Table */}
+          <div>
             {assignments.length > 0 ? (
-              <Card className="shadow-sm border-slate-200 overflow-hidden">
+              <div className="rounded-lg border border-[#e8dfe2] overflow-hidden">
                 <Table>
-                  <TableHeader className="bg-slate-50/50">
-                    <TableRow>
-                      <TableHead className="font-bold text-[10px] uppercase tracking-wider text-slate-500 py-3 pl-6">Model Info</TableHead>
-                      <TableHead className="font-bold text-[10px] uppercase tracking-wider text-slate-500 py-3">
-                        {editMode ? "Date Given" : "Date"}
+                  <TableHeader className="bg-[#faf6f7]">
+                    <TableRow className="border-b border-[#e8dfe2]">
+                      <TableHead className="font-semibold text-xs text-[#5b4d52] py-2.5 pl-4">Model</TableHead>
+                      <TableHead className="font-semibold text-xs text-[#5b4d52] py-2.5">
+                        {editMode ? 'Date Given' : 'Date'}
                       </TableHead>
-                      <TableHead className="font-bold text-[10px] uppercase tracking-wider text-slate-500 py-3">
-                        {editMode ? `Round ${currentRound} Color` : "Color"}
+                      <TableHead className="font-semibold text-xs text-[#5b4d52] py-2.5">
+                        {editMode ? `Round ${currentRound} Color` : 'Color'}
                       </TableHead>
-                      <TableHead className="font-bold text-[10px] uppercase tracking-wider text-slate-500 py-3">Size</TableHead>
-                      {!editMode && <TableHead className="w-10 py-3"></TableHead>}
+                      <TableHead className="font-semibold text-xs text-[#5b4d52] py-2.5">Size</TableHead>
+                      <TableHead className="w-10 py-2.5"></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {assignments.map((row) => (
-                      <TableRow key={row.id} className={`${!row.modelId ? 'hidden' : ''} hover:bg-slate-50/30 transition-colors`}>
-                        <TableCell className="py-4 pl-6">
+                      <TableRow key={row.id} className={`${!row.modelId ? 'hidden' : ''} hover:bg-[#fdf9fa] border-b border-[#f2eaed] last:border-b-0`}>
+                        <TableCell className="py-3 pl-4">
                           <div className="flex flex-col">
-                            <span className="font-bold text-slate-900">{row.modelName || 'Unknown Model'}</span>
-                            <span className="text-[10px] text-slate-400">{row.modelEmail}</span>
+                            <span className="text-sm font-semibold text-[#231b1e]">{row.modelName || 'Unknown Model'}</span>
+                            <span className="text-[11px] text-[#7c6d72]">{row.modelEmail}</span>
                           </div>
                         </TableCell>
-                        <TableCell className="py-4">
-                          <Input 
-                            value={row.givenForFitDate} 
+                        <TableCell className="py-3">
+                          <Input
+                            value={row.givenForFitDate}
                             placeholder="DD/MM/YYYY"
                             onChange={e => {
                               const newAss = assignments.map(a => a.id === row.id ? { ...a, givenForFitDate: e.target.value } : a);
                               setAssignments(newAss);
                             }}
-                            className="border-0 border-b border-slate-100 rounded-none px-0 focus-visible:ring-0 shadow-none focus-visible:border-indigo-500 h-8 bg-transparent text-sm w-32"
+                            className="h-8 rounded-md border-[#e5d8dc] bg-white px-2.5 text-xs font-mono tabular-nums w-28 focus-visible:border-[#8a3546] shadow-none"
                           />
                         </TableCell>
-                        <TableCell className="py-4">
+                        <TableCell className="py-3">
                           <div className="space-y-1">
-                            <Input 
-                              value={row.color} 
+                            <Input
+                              value={row.color}
+                              placeholder="Color"
                               onChange={e => {
                                 const newAss = assignments.map(a => a.id === row.id ? { ...a, color: e.target.value } : a);
                                 setAssignments(newAss);
                               }}
-                              className="border-0 border-b border-indigo-200 rounded-none px-0 focus-visible:ring-0 shadow-none focus-visible:border-indigo-500 h-8 bg-transparent text-sm font-bold text-slate-900 w-32"
+                              className="h-8 rounded-md border-[#e5d8dc] bg-white px-2.5 text-xs font-semibold text-[#231b1e] w-28 focus-visible:border-[#8a3546] shadow-none"
                             />
                             {editMode && currentRound !== '1' && row.round1Data?.color && (
-                              <p className="text-[9px] text-slate-400 italic">R1: {row.round1Data.color}</p>
+                              <p className="text-[10px] text-[#7c6d72]">R1: {row.round1Data.color}</p>
                             )}
                             {editMode && currentRound === '3' && row.round2Data?.color && (
-                              <p className="text-[9px] text-slate-400 italic">R2: {row.round2Data.color}</p>
+                              <p className="text-[10px] text-[#7c6d72]">R2: {row.round2Data.color}</p>
                             )}
                             {editMode && currentRound === '4' && row.round3Data?.color && (
-                              <p className="text-[9px] text-slate-400 italic">R3: {row.round3Data.color}</p>
+                              <p className="text-[10px] text-[#7c6d72]">R3: {row.round3Data.color}</p>
                             )}
                             {editMode && currentRound === '5' && row.round4Data?.color && (
-                              <p className="text-[9px] text-slate-400 italic">R4: {row.round4Data.color}</p>
+                              <p className="text-[10px] text-[#7c6d72]">R4: {row.round4Data.color}</p>
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="py-4">
-                          <Input 
-                            value={row.size} 
+                        <TableCell className="py-3">
+                          <Input
+                            value={row.size}
+                            placeholder="Size"
                             onChange={e => {
                               const newAss = assignments.map(a => a.id === row.id ? { ...a, size: e.target.value } : a);
                               setAssignments(newAss);
                             }}
-                            className="border-0 border-b border-indigo-200 rounded-none px-0 focus-visible:ring-0 shadow-none focus-visible:border-indigo-500 h-8 bg-transparent text-sm font-bold text-slate-900 w-24"
+                            className="h-8 rounded-md border-[#e5d8dc] bg-white px-2.5 text-xs font-semibold text-[#231b1e] w-20 focus-visible:border-[#8a3546] shadow-none"
                           />
                         </TableCell>
-                      <TableCell className="py-4 pr-4 text-right">
-                        <Button 
-                          type="button" 
-                          variant="ghost" 
-                          size="icon"
-                          onClick={() => {
-                            const model = modelPool.find(m => m.id === row.modelId);
-                            if (model) toggleModelSelection(model);
-                          }}
-                          className="h-8 w-8 text-slate-300 hover:text-destructive"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      </TableCell>
+                        <TableCell className="py-3 pr-3 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              const model = modelPool.find(m => m.id === row.modelId);
+                              if (model) toggleModelSelection(model);
+                            }}
+                            className="h-8 w-8 text-[#a29398] hover:text-[#c8323e] hover:bg-rose-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
-              </Card>
+              </div>
             ) : (
-              <div className="text-center py-8 border-2 border-dashed rounded-xl bg-slate-50/50">
-                <User className="w-8 h-8 text-slate-200 mx-auto mb-2" />
-                <p className="text-xs text-slate-400">Please select models above to begin assignment.</p>
+              <div className="text-center py-8 rounded-lg border border-dashed border-[#dfd4d8] bg-[#faf6f7]/60">
+                <User className="w-6 h-6 text-[#bdaeb3] mx-auto mb-1.5" />
+                <p className="text-xs text-[#6b5c61]">Select one or more models above to assign this sample.</p>
               </div>
             )}
           </div>
         </div>
 
-        {/* Description Card */}
-        <Card className={`shadow-sm ${editMode ? 'border-primary/20' : ''}`}>
-          <CardContent className="pt-6">
-            <div className="space-y-4">
-              <Label className="text-base font-normal text-slate-900">
-                Instructions / Description <span className="text-destructive ml-0.5">*</span>
-              </Label>
-              <textarea 
-                rows={3}
-                placeholder="Enter specific instructions or details..."
-                className="w-full border-0 border-b border-slate-200 rounded-none px-0 focus-visible:outline-none focus-visible:border-primary transition-all bg-transparent text-base resize-none py-2"
-                value={description}
-                onChange={e => setDescription(e.target.value)}
-                required
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Action Buttons */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pt-8 px-1 overflow-hidden">
+        {/* Form Footer Actions */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pt-2">
           {editMode ? (
             <div className="flex items-center gap-2">
-              <input 
-                type="checkbox" 
+              <input
+                type="checkbox"
                 id="notifyModelsUpdate"
                 checked={notifyModelsOnUpdate}
                 onChange={e => setNotifyModelsOnUpdate(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary cursor-pointer"
+                className="h-4 w-4 rounded border-[#dfd4d8] accent-[#8a3546] cursor-pointer"
               />
-              <Label htmlFor="notifyModelsUpdate" className="text-xs text-slate-600 font-medium cursor-pointer">
+              <Label htmlFor="notifyModelsUpdate" className="text-xs text-[#4c3e43] font-medium cursor-pointer">
                 Send updated email notification to models
               </Label>
             </div>
-          ) : (
-            showConfirmClear ? (
-              <div className="flex items-center gap-2">
-                <Button 
-                  type="button" 
-                  variant="destructive" 
-                  size="sm"
-                  onClick={() => {
-                    setTypeOfSample('');
-                    setStyleNo('');
-                    setDescription('');
-                    setSharedColor('');
-                    setSharedSize('');
-                    setAssignments([]);
-                    setShowConfirmClear(false);
-                  }}
-                  className="h-9 px-3 text-xs"
-                >
-                  Confirm Clear
-                </Button>
-                <Button 
-                  type="button" 
-                  variant="ghost" 
-                  size="sm"
-                  onClick={() => setShowConfirmClear(false)}
-                  className="h-9 px-3 text-xs text-slate-500 hover:text-slate-700"
-                >
-                  Cancel
-                </Button>
-              </div>
-            ) : (
-              <Button 
-                type="button" 
-                variant="ghost" 
+          ) : showConfirmClear ? (
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
                 onClick={() => {
-                  setShowConfirmClear(true);
-                  // Auto reset after 4s
-                  setTimeout(() => setShowConfirmClear(false), 4000);
+                  setTypeOfSample('');
+                  setStyleNo('');
+                  setDescription('');
+                  setSharedColor('');
+                  setSharedSize('');
+                  setAssignments([]);
+                  setShowConfirmClear(false);
                 }}
-                className="text-slate-500 hover:text-slate-700 hover:bg-slate-100/50"
+                className="h-9 px-3.5 text-xs"
               >
-                Clear form
+                Confirm Clear
               </Button>
-            )
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowConfirmClear(false)}
+                className="h-9 px-3 text-xs text-[#6b5c61]"
+              >
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setShowConfirmClear(true);
+                setTimeout(() => setShowConfirmClear(false), 4000);
+              }}
+              className="text-xs text-[#6b5c61] hover:text-[#231b1e] hover:bg-[#efe6e9]"
+            >
+              Clear Form
+            </Button>
           )}
 
-          <Button type="submit" size="lg" className="px-8 h-10 font-medium w-full sm:w-auto" disabled={submitting}>
+          <Button
+            type="submit"
+            size="lg"
+            className="px-8 h-10 bg-[#8a3546] hover:bg-[#732a39] text-white font-semibold text-sm rounded-lg shadow-xs w-full sm:w-auto cursor-pointer"
+            disabled={submitting}
+          >
             {submitting ? (
               <>
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                 {editMode ? 'Updating...' : 'Submitting...'}
               </>
+            ) : editMode ? (
+              `Update Round ${currentRound} & Sync`
             ) : (
-              editMode ? `Update Round ${currentRound} & Sync` : 'Submit'
+              'Submit Fit Request'
             )}
           </Button>
         </div>

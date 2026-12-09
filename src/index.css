@@ -6,8 +6,9 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-heading: 'Playfair Display', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -49,38 +50,38 @@
 }
 
 :root {
-    --background: oklch(0.97 0.01 280); /* Very light purple/gray background like Forms */
-    --foreground: oklch(0.145 0 0);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.145 0 0);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.48 0.16 280); /* Google Forms Purple */
-    --primary-foreground: oklch(0.985 0 0);
-    --secondary: oklch(0.97 0 0);
-    --secondary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
-    --accent: oklch(0.97 0.05 280);
-    --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
-    --border: oklch(0.922 0 0);
-    --input: oklch(0.922 0 0);
-    --ring: oklch(0.48 0.16 280);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
+    --background: #f9f6f7;
+    --foreground: #231b1e;
+    --card: #ffffff;
+    --card-foreground: #231b1e;
+    --popover: #ffffff;
+    --popover-foreground: #231b1e;
+    --primary: #8a3546; /* Deep SOIE Rosewood */
+    --primary-foreground: #ffffff;
+    --secondary: #f5ecee;
+    --secondary-foreground: #3a262c;
+    --muted: #f5f1f2;
+    --muted-foreground: #6b5c61;
+    --accent: #fcecee;
+    --accent-foreground: #3a262c;
+    --destructive: #c8323e;
+    --border: #e8dfe2;
+    --input: #e2d7da;
+    --ring: #c96c7a;
+    --chart-1: #efa4a9;
+    --chart-2: #8a3546;
+    --chart-3: #d97706;
+    --chart-4: #4b5563;
+    --chart-5: #9f5a67;
     --radius: 0.5rem;
-    --sidebar: oklch(0.985 0 0);
-    --sidebar-foreground: oklch(0.145 0 0);
-    --sidebar-primary: oklch(0.205 0 0);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.97 0 0);
-    --sidebar-accent-foreground: oklch(0.205 0 0);
-    --sidebar-border: oklch(0.922 0 0);
-    --sidebar-ring: oklch(0.708 0 0);
+    --sidebar: #ffffff;
+    --sidebar-foreground: #231b1e;
+    --sidebar-primary: #8a3546;
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: #fcecee;
+    --sidebar-accent-foreground: #3a262c;
+    --sidebar-border: #e8dfe2;
+    --sidebar-ring: #c96c7a;
 }
 
 .dark {
@@ -177,5 +178,26 @@
 }
 .custom-horizontal-scrollbar::-webkit-scrollbar-thumb:hover {
   background: #4f46e5;
+}
+
+/* Contained right-to-left marquee inside header showcase box */
+@keyframes soie-marquee-rtl {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.soie-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: soie-marquee-rtl 38s linear infinite;
+  will-change: transform;
+}
+
+.soie-marquee-box:hover .soie-marquee-track {
+  animation-play-state: paused;
 }
 

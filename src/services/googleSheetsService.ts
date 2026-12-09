@@ -47,49 +47,70 @@ export async function saveToGoogleSheets(data: any) {
 
   console.log("Sending payload to Google Sheets:", JSON.stringify(payload, null, 2));
 
-  try {
-    const response = await fetch(webhookUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "text/plain;charset=utf-8",
-      },
-      body: JSON.stringify(payload),
-    });
-    
-    if (response.ok) {
-      const respText = await response.text();
-      console.log("Google Sheets sync successful (response ok):", respText);
-      if (respText.includes("Error:") || respText.includes("Page not found")) {
-        console.warn("Google Sheets script returned error inside body:", respText);
-        return { success: false, error: respText };
-      }
-      return { success: true, response: respText };
-    } else {
-      if (response.status === 404) {
-        console.error("Google Sheets Webhook returned 404. Web App is not active or URL has expired.");
-        return { success: false, error: "Google Apps Script Webhook returned 404 (Not Found). Please redeploy the Apps Script and update the Webhook URL." };
-      }
-      console.warn("Google Sheets sync response status:", response.status);
-      return { success: true };
-    }
-  } catch (error: any) {
-    console.warn("Google Sheets Sync Fetch error (trying no-cors fallback):", error);
-    
-    // Fallback attempt with no-cors if CORS failed
+  const maxAttempts = 3;
+  let lastError: any = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      await fetch(webhookUrl, {
+      const response = await fetch(webhookUrl, {
         method: "POST",
-        mode: "no-cors",
         headers: {
           "Content-Type": "text/plain;charset=utf-8",
         },
         body: JSON.stringify(payload),
       });
-      console.log("Google Sheets sync sent via no-cors fallback");
-      return { success: true };
-    } catch (fallbackError: any) {
-      console.error("Google Sheets Sync CRITICAL failure:", fallbackError);
-      return { success: false, error: fallbackError?.message || fallbackError };
+
+      if (response.ok) {
+        const respText = await response.text();
+        console.log(`Google Sheets sync successful (attempt ${attempt}):`, respText);
+        if (respText.includes("Error:") || respText.includes("Page not found")) {
+          lastError = respText;
+          if (attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, 900 * attempt));
+            continue;
+          }
+          return { success: false, error: respText };
+        }
+        return { success: true, response: respText };
+      } else {
+        if (response.status === 404) {
+          console.error("Google Sheets Webhook returned 404. Web App is not active or URL has expired.");
+          return {
+            success: false,
+            error:
+              "Google Apps Script Webhook returned 404 (Not Found). Please redeploy the Apps Script and update the Webhook URL.",
+          };
+        }
+        console.warn("Google Sheets sync response status:", response.status);
+        return { success: true };
+      }
+    } catch (error: any) {
+      lastError = error;
+      console.warn(`Google Sheets Sync Fetch error on attempt ${attempt} (trying no-cors fallback):`, error);
+
+      // Fallback attempt with no-cors if CORS failed
+      try {
+        await fetch(webhookUrl, {
+          method: "POST",
+          mode: "no-cors",
+          headers: {
+            "Content-Type": "text/plain;charset=utf-8",
+          },
+          body: JSON.stringify(payload),
+        });
+        console.log("Google Sheets sync sent via no-cors fallback");
+        return { success: true };
+      } catch (fallbackError: any) {
+        lastError = fallbackError;
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 900 * attempt));
+          continue;
+        }
+        console.error("Google Sheets Sync CRITICAL failure:", fallbackError);
+        return { success: false, error: fallbackError?.message || fallbackError };
+      }
     }
   }
+
+  return { success: false, error: lastError?.message || String(lastError || "Sync failed") };
 }

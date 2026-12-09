@@ -89,8 +89,8 @@ function doPost_original(e) {
       throw new Error("Spreadsheet not found. Check ID or binding.");
     }
     
-    // 3. Handle explicit EMAIL trigger
-    if (data.type === 'SEND_MAIL') {
+    // 3. Handle explicit EMAIL or REMINDER trigger (does not alter sheet rows)
+    if (data.type === 'SEND_MAIL' || data.type === 'SEND_REMINDER' || data.isReminder) {
       return sendMail(data);
     }
     
@@ -667,7 +667,64 @@ function sendMail(data) {
   var givenDate = data.givenForFitDate || data.H || data.P || data.X || data.AF || data.AN || "";
   var samplePhotoUrl = data.samplePhotoUrl || data.sample_photo_url || "";
 
+  var isReminder = data.type === 'SEND_REMINDER' || data.isReminder === true;
   var isUpdate = data.type === 'UPDATE_SUBMISSION' || data.isUpdate;
+
+  if (isReminder) {
+    var remSubject = data.customSubject || ("Gentle Reminder: Pending Fit Comments for Style " + styleNo + " (Round " + round + ")");
+    var remMessage = data.customMessage || ("Just a gentle reminder — we are waiting for your Round " + round + " fit comments on Style " + styleNo + ". Your quick feedback helps us stay on schedule for the next fitting stage. Thank you!");
+    var remHtml = data.htmlBody;
+    if (!remHtml) {
+      var remPhotoHtml = "";
+      if (samplePhotoUrl && samplePhotoUrl.indexOf("http") === 0) {
+        remPhotoHtml =
+          "<div style='text-align:center;margin:20px 0;background-color:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:14px;'>" +
+            "<p style='margin:0 0 8px 0;font-size:11px;font-weight:700;text-transform:uppercase;color:#92400e;'>Garment Sample Reference Photo</p>" +
+            "<a href='" + samplePhotoUrl + "' target='_blank' style='display:inline-block;text-decoration:none;'>" +
+              "<img src='" + samplePhotoUrl + "' alt='Sample Photo for Style " + styleNo + "' style='max-height:260px;max-width:100%;border-radius:8px;object-fit:contain;border:1px solid #fcd34d;' />" +
+            "</a>" +
+          "</div>";
+      }
+      remHtml =
+        "<div style='font-family:Arial,Helvetica,sans-serif;max-width:620px;margin:0 auto;border:1px solid #f3d9a4;border-radius:12px;overflow:hidden;background-color:#ffffff;'>" +
+          "<div style='background:linear-gradient(135deg,#b45309 0%,#d97706 55%,#f59e0b 100%);padding:22px 24px;text-align:center;color:#ffffff;'>" +
+            "<p style='margin:0;font-size:18px;font-weight:700;'>Gentle Reminder — Fit Feedback Pending</p>" +
+            "<p style='margin:6px 0 0;font-size:13px;font-weight:600;opacity:0.95;'>Style: " + styleNo + " | Round " + round + "</p>" +
+          "</div>" +
+          "<div style='padding:24px;'>" +
+            "<p style='font-size:15px;color:#1f2937;margin:0 0 12px 0;'>Hello <strong>" + modelName + "</strong>,</p>" +
+            "<p style='font-size:14px;color:#374151;line-height:1.6;margin:0 0 18px 0;background-color:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:12px 14px;'>" + remMessage + "</p>" +
+            remPhotoHtml +
+            "<table style='width:100%;border-collapse:collapse;font-size:13px;margin:16px 0;border:1px solid #e5e7eb;'>" +
+              "<thead><tr style='background-color:#fef3c7;'><th style='text-align:left;padding:9px 12px;color:#92400e;border-bottom:1px solid #fde68a;width:36%;'>Field</th><th style='text-align:left;padding:9px 12px;color:#92400e;border-bottom:1px solid #fde68a;'>Value</th></tr></thead>" +
+              "<tbody>" +
+                "<tr><td style='padding:8px 12px;color:#6b7280;border-bottom:1px solid #f3f4f6;font-weight:600;'>Sample Type</td><td style='padding:8px 12px;color:#111827;border-bottom:1px solid #f3f4f6;font-weight:600;'>" + sampleType + "</td></tr>" +
+                "<tr><td style='padding:8px 12px;color:#6b7280;border-bottom:1px solid #f3f4f6;font-weight:600;'>Style No</td><td style='padding:8px 12px;color:#111827;border-bottom:1px solid #f3f4f6;font-weight:700;'>" + styleNo + "</td></tr>" +
+                "<tr><td style='padding:8px 12px;color:#6b7280;border-bottom:1px solid #f3f4f6;font-weight:600;'>Round</td><td style='padding:8px 12px;color:#b45309;border-bottom:1px solid #f3f4f6;font-weight:700;'>Round " + round + "</td></tr>" +
+                "<tr><td style='padding:8px 12px;color:#6b7280;border-bottom:1px solid #f3f4f6;font-weight:600;'>Size</td><td style='padding:8px 12px;color:#111827;border-bottom:1px solid #f3f4f6;font-weight:600;'>" + size + "</td></tr>" +
+                "<tr><td style='padding:8px 12px;color:#6b7280;border-bottom:1px solid #f3f4f6;font-weight:600;'>Color</td><td style='padding:8px 12px;color:#111827;border-bottom:1px solid #f3f4f6;font-weight:600;'>" + color + "</td></tr>" +
+                "<tr><td style='padding:8px 12px;color:#6b7280;font-weight:600;'>Instructions</td><td style='padding:8px 12px;color:#374151;'>" + (description || "-") + "</td></tr>" +
+              "</tbody>" +
+            "</table>" +
+            "<div style='text-align:center;margin:24px 0 14px;'>" +
+              "<a href='" + link + "' style='background:linear-gradient(135deg,#b45309 0%,#d97706 100%);color:#ffffff;padding:13px 28px;text-decoration:none;border-radius:8px;font-weight:700;font-size:14px;display:inline-block;'>Submit Round " + round + " Feedback Now</a>" +
+            "</div>" +
+            "<p style='margin:14px 0 4px 0;font-size:11px;color:#6b7280;'>Direct Round " + round + " Feedback Link:</p>" +
+            "<p style='margin:0;font-size:11px;color:#b45309;word-break:break-all;'>" + link + "</p>" +
+          "</div>" +
+          "<div style='background-color:#fffbeb;padding:12px;text-align:center;border-top:1px solid #fde68a;font-size:11px;color:#92400e;'>SOIE Fit Management System · Gentle Reminder</div>" +
+        "</div>";
+    }
+    MailApp.sendEmail({
+      to: recipient,
+      subject: remSubject,
+      htmlBody: remHtml,
+      replyTo: data.senderEmail,
+      name: (data.senderName || "SOIE Fit Comments")
+    });
+    return ContentService.createTextOutput("Reminder Email Sent").setMimeType(ContentService.MimeType.TEXT);
+  }
+
   var subject = isUpdate
     ? ("Updated Details: Fit Review for Style " + styleNo + " (Round " + round + ")")
     : ("Action Required: Fit Review for Style " + styleNo + " (Round " + round + ")");
@@ -1965,12 +2022,12 @@ export function GoogleSheetsSetupModal() {
           <Button 
             variant="outline" 
             size="sm" 
-            className="h-8 gap-1.5 text-xs font-medium border-slate-300 hover:bg-slate-50 text-slate-700 shadow-xs cursor-pointer"
+            className="h-9 px-3.5 gap-1.5 text-xs font-semibold bg-white hover:bg-[#faf6f7] border-[#dfd4d8] text-[#2b2024] shadow-none cursor-pointer whitespace-nowrap shrink-0"
           />
         }
       >
-        <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-        <span>Google Sheets & Photo Zoom</span>
+        <FileSpreadsheet className="w-3.5 h-3.5 text-[#8a3546]" />
+        <span>Sheets Setup</span>
       </DialogTrigger>
 
       <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto p-5 sm:p-6">

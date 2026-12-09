@@ -4,10 +4,7 @@
  */
 
 import { useState, useEffect } from 'react';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs';
-import { Button } from './components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/ui/card';
-import { LogIn, LogOut, User as UserIcon, FileText, Users } from 'lucide-react';
+import { FileText, History, Users } from 'lucide-react';
 import { FormTab } from './components/FormTab';
 import { ManageModelsTab } from './components/ManageModelsTab';
 import { HistoryTab } from './components/HistoryTab';
@@ -16,6 +13,73 @@ import { StandalonePhotoZoomView } from './components/StandalonePhotoZoomView';
 import { GoogleSheetsSetupModal } from './components/GoogleSheetsSetupModal';
 import { Toaster } from './components/ui/sonner';
 import { supabase } from './lib/supabase';
+import soieHeaderBanner from './assets/images/soie_models_group_banner_1796794031126.jpg';
+
+const HEADER_MARQUEE_PHOTOS = [
+  {
+    id: 'p1',
+    src: '/assets/aistudio/image_341e39d6.png',
+    widthClass: 'w-[104px] md:w-[132px]',
+    imgClass: 'object-[18%_15%]',
+    alt: 'SOIE Printed Bra Model',
+  },
+  {
+    id: 'p2',
+    src: '/assets/aistudio/image_05ab6c85.png',
+    widthClass: 'w-[108px] md:w-[136px]',
+    imgClass: 'object-[50%_18%]',
+    alt: 'SOIE Coral Bra Model',
+  },
+  {
+    id: 'p3',
+    src: '/assets/aistudio/image_57f94eb2.png',
+    widthClass: 'w-[104px] md:w-[132px]',
+    imgClass: 'object-[22%_48%]',
+    alt: 'SOIE Panty Collection Model',
+  },
+  {
+    id: 'p4',
+    src: '/assets/aistudio/image_4c6477d8.png',
+    widthClass: 'w-[112px] md:w-[140px]',
+    imgClass: 'object-[48%_14%] scale-105',
+    alt: 'SOIE Teal Lace Set Model',
+  },
+  {
+    id: 'p5',
+    src: '/assets/aistudio/image_a0253546.png',
+    widthClass: 'w-[106px] md:w-[134px]',
+    imgClass: 'object-[22%_16%]',
+    alt: 'SOIE Minimizer Bra Model',
+  },
+  {
+    id: 'p6',
+    src: '/assets/aistudio/image_0b28a0d2.png',
+    widthClass: 'w-[164px] md:w-[204px]',
+    imgClass: 'object-[50%_20%] scale-[1.03]',
+    alt: 'SOIE Printed Bralettes Group',
+  },
+  {
+    id: 'p7',
+    src: '/assets/aistudio/image_88425836.png',
+    widthClass: 'w-[106px] md:w-[134px]',
+    imgClass: 'object-[50%_14%] scale-105',
+    alt: 'SOIE White Resort Model',
+  },
+  {
+    id: 'p8',
+    src: '/assets/aistudio/image_33fad2d8.png',
+    widthClass: 'w-[156px] md:w-[196px]',
+    imgClass: 'object-[50%_14%]',
+    alt: 'SOIE Red Lingerie Trio',
+  },
+  {
+    id: 'p9',
+    src: '/assets/aistudio/image_85099104.png',
+    widthClass: 'w-[178px] md:w-[224px]',
+    imgClass: 'object-[50%_18%]',
+    alt: 'SOIE Studio Fit Collection',
+  },
+];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('form');
@@ -123,85 +187,160 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f0ebf8] font-sans selection:bg-[#d1c4e9]">
+    <div className="min-h-screen bg-[#f9f6f7] font-sans text-[#231b1e] selection:bg-[#efa4a9]/40">
       <Toaster />
-      <div className="w-full h-2.5 bg-primary rounded-t-lg hidden md:block"></div>
-      
-      <main className={`mx-auto mt-6 px-4 pb-20 transition-all duration-300 ${activeTab === 'history' ? 'max-w-6xl' : 'max-w-2xl'}`}>
-        <div className="mb-6 rounded-xl overflow-hidden bg-white shadow-sm border border-slate-200">
-          <a href="https://ibb.co/dsWLS09q" target="_blank" rel="noopener noreferrer" className="block outline-none">
-            <img 
-              src="https://i.ibb.co/1Yvd3fV5/Chat-GPT-Image-May-15-2026-11-52-16-AM.png" 
-              alt="Lingerie Survey Header" 
-              className="w-full h-48 object-cover block bg-pink-50 hover:opacity-95 transition-opacity"
-              loading="eager"
-              referrerPolicy="no-referrer"
-            />
-          </a>
-          <div className="p-6 border-b flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-normal text-slate-900 tracking-tight">Sample Fit Request</h1>
-              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                Assign samples to models for fitting comments. Feedback is synced automatically.
+
+      {/* Unified Header Banner & Navigation Shell — Matched to Form / Models / History Width */}
+      <div
+        className={`mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 transition-all duration-200 ${
+          activeTab === 'history' ? 'max-w-7xl' : 'max-w-4xl'
+        }`}
+      >
+        <div className="rounded-xl overflow-hidden border border-[#e8dfe2] shadow-xs bg-white">
+          {/* SOIE Brand Header Banner (#efa4a9 | Left: 4-Model Photo | Center: SOIE Logo | Right: Full-Height Borderless Marquee) */}
+          <header className="w-full bg-[#efa4a9] border-b border-[#df8e94] relative overflow-hidden">
+            <div className="relative h-36 sm:h-44 md:h-52 px-0 flex items-center justify-between">
+              {/* Left Zone: 4-Model Editorial Photo Flush Left */}
+              <div className="hidden sm:block h-full w-[210px] md:w-[276px] lg:w-[300px] shrink-0 overflow-hidden relative pointer-events-none select-none">
+                <img
+                  src={soieHeaderBanner}
+                  alt="SOIE Intimate Apparel Models"
+                  className="h-[116%] w-full object-cover object-[86%_8%]"
+                  loading="eager"
+                  referrerPolicy="no-referrer"
+                />
+                {/* Soft right fade blending cleanly into #efa4a9 toward the centered logo */}
+                <div className="absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-[#efa4a9] via-[#efa4a9]/75 to-transparent" />
+              </div>
+
+              {/* Center Zone: Dark Grey SOIE Logo Centered Cleanly */}
+              <div className="flex-1 h-full flex items-center justify-center px-4 relative z-10 min-w-0">
+                <img
+                  src="/assets/aistudio/Soie_Logo_b0c116bc.png"
+                  alt="SOIE"
+                  className="h-10 sm:h-12 md:h-15 w-auto max-w-full object-contain object-center select-none brightness-95 contrast-110"
+                  loading="eager"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+
+              {/* Right Zone: Full-Height Borderless Contained Marquee (Right-to-Left, Strictly Clipped to Right Zone) */}
+              <div
+                className="soie-marquee-box hidden sm:block h-full w-[210px] md:w-[276px] lg:w-[300px] shrink-0 overflow-hidden relative z-10"
+                aria-label="SOIE Models Lookbook Marquee"
+              >
+                <div className="soie-marquee-track h-full items-stretch gap-1.5">
+                  {[...HEADER_MARQUEE_PHOTOS, ...HEADER_MARQUEE_PHOTOS].map((photo, idx) => (
+                    <div
+                      key={`${photo.id}-${idx}`}
+                      className={`${photo.widthClass} h-full shrink-0 overflow-hidden bg-[#e7989e]`}
+                    >
+                      <img
+                        src={photo.src}
+                        alt={photo.alt}
+                        className={`w-full h-full object-cover ${photo.imgClass} select-none`}
+                        loading="eager"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                  ))}
+                </div>
+                {/* Soft left gradient melt into #efa4a9 so marquee stays cleanly separated from centered logo */}
+                <div className="pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-[#efa4a9] via-[#efa4a9]/75 to-transparent" />
+              </div>
+            </div>
+          </header>
+
+          {/* Navigation Tabs Bar BELOW Header Banner */}
+          <div className="w-full bg-white px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <nav
+              aria-label="Primary Navigation"
+              className="flex items-center gap-1 bg-[#f6f1f3] p-1 rounded-lg border border-[#ebe0e4] overflow-x-auto"
+            >
+              <button
+                type="button"
+                onClick={() => setActiveTab('form')}
+                className={`px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                  activeTab === 'form'
+                    ? 'bg-[#8a3546] text-white shadow-xs'
+                    : 'text-[#4c3e43] hover:text-[#231b1e] hover:bg-white/75'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Fit Request Form</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('history')}
+                className={`px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                  activeTab === 'history'
+                    ? 'bg-[#8a3546] text-white shadow-xs'
+                    : 'text-[#4c3e43] hover:text-[#231b1e] hover:bg-white/75'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>Submission History</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('models')}
+                className={`px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                  activeTab === 'models'
+                    ? 'bg-[#8a3546] text-white shadow-xs'
+                    : 'text-[#4c3e43] hover:text-[#231b1e] hover:bg-white/75'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Models Directory</span>
+              </button>
+            </nav>
+
+            {/* Sheets Setup Action */}
+            <div className="flex items-center shrink-0">
+              <GoogleSheetsSetupModal />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content Area — Direct conditional rendering for reliable visibility */}
+      <main
+        className={`mx-auto pt-5 px-4 sm:px-6 lg:px-8 pb-16 transition-all duration-200 ${
+          activeTab === 'history' ? 'max-w-7xl' : 'max-w-4xl'
+        }`}
+      >
+        {activeTab === 'form' && (
+          <div>
+            <div className="mb-5">
+              <h1 className="text-2xl font-semibold text-[#231b1e] tracking-tight font-heading">
+                Sample Fit Request
+              </h1>
+              <p className="text-sm text-[#6b5c61] mt-1">
+                Assign garment samples to models for fitting evaluation. Responses sync automatically.
               </p>
             </div>
-            <GoogleSheetsSetupModal />
+            {/* Use a key based on URL params and version to force re-mounting when we click from history */}
+            <FormTab
+              key={`${window.location.search}-${urlVersion}`}
+              modelPool={modelPool}
+              loadingModels={loadingModels}
+              refreshModels={fetchModelPool}
+            />
           </div>
-          
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="bg-white">
-            <div className="flex justify-center py-4 border-b bg-slate-50/30">
-              <TabsList className="bg-white border shadow-sm p-1 h-auto gap-2">
-                <TabsTrigger 
-                  value="form" 
-                  className="px-10 py-2.5 rounded-md data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-md transition-all font-medium"
-                >
-                  Form
-                </TabsTrigger>
-                <TabsTrigger 
-                  value="history" 
-                  className="px-10 py-2.5 rounded-md data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-md transition-all font-medium"
-                >
-                  History
-                </TabsTrigger>
-                <TabsTrigger 
-                  value="models" 
-                  className="px-10 py-2.5 rounded-md data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-md transition-all font-medium"
-                >
-                  Models
-                </TabsTrigger>
-              </TabsList>
-            </div>
+        )}
 
-            <div className="p-6 bg-[#f0ebf8]">
-              <TabsContent value="form" className="outline-none mt-0">
-                {/* Use a key based on URL params and version to force re-mounting when we click from history */}
-                <FormTab 
-                  key={`${window.location.search}-${urlVersion}`}
-                  modelPool={modelPool} 
-                  loadingModels={loadingModels} 
-                  refreshModels={fetchModelPool} 
-                />
-              </TabsContent>
+        {activeTab === 'history' && <HistoryTab onEdit={handleEditSubmission} />}
 
-              <TabsContent value="history" className="outline-none mt-0">
-                <HistoryTab onEdit={handleEditSubmission} />
-              </TabsContent>
-
-              <TabsContent value="models" className="outline-none mt-0">
-                <ManageModelsTab 
-                  modelPool={modelPool} 
-                  loadingModels={loadingModels} 
-                  onModelsChange={fetchModelPool} 
-                />
-              </TabsContent>
-            </div>
-          </Tabs>
-        </div>
+        {activeTab === 'models' && (
+          <ManageModelsTab
+            modelPool={modelPool}
+            loadingModels={loadingModels}
+            onModelsChange={fetchModelPool}
+          />
+        )}
       </main>
-
-      <footer className="fixed bottom-0 left-0 right-0 bg-white border-t py-2 px-4 text-center text-[10px] text-slate-400 font-medium md:hidden shadow-lg">
-        Fit Comment System
-      </footer>
     </div>
   );
 }

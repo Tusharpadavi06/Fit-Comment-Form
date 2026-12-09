@@ -951,6 +951,7 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
           const supabaseRoundKey = `round${round}`; // round1, round2, round3
           const roundData = {
             fit_date: yyyymmddToDdmmyyyy(receivedDate),
+            received_date: yyyymmddToDdmmyyyy(receivedDate),
             given_for_fit_date: givenForFitDate,
             comments_date: yyyymmddToDdmmyyyy(commentsReceivedDate),
             comments_received_date: yyyymmddToDdmmyyyy(commentsReceivedDate),
@@ -981,23 +982,31 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
             .eq('id', targetAssId);
           
           if (updErr) {
-            console.warn("Supabase Assignment Update Error with full dataUrl (retrying with compressed thumbnails):", updErr.message);
-            // In case payload size was exceeded, store compressed thumbnails
-            const thumbnailAttachments = attachments.map(a => ({
-              id: a.id,
-              name: a.name,
-              size: a.size,
-              type: a.type,
-              dataUrl: a.dataUrl ? a.dataUrl.slice(0, 100000) : undefined
-            }));
-            await supabase
+            console.warn("Supabase Assignment Update Error (retrying core round column):", updErr.message);
+            // Retry updating only the round JSON column (in case optional metadata columns do not exist)
+            const { error: coreErr } = await supabase
               .from('assignments')
-              .update({ 
-                [supabaseRoundKey]: { ...roundData, attachments: thumbnailAttachments },
-                attachments_count: attachments.length,
-                attachment_names: attachments.map(a => a.name)
+              .update({
+                [supabaseRoundKey]: roundData
               })
               .eq('id', targetAssId);
+
+            if (coreErr) {
+              console.warn("Supabase core round update failed (retrying with compressed thumbnails):", coreErr.message);
+              const thumbnailAttachments = attachments.map(a => ({
+                id: a.id,
+                name: a.name,
+                size: a.size,
+                type: a.type,
+                dataUrl: a.dataUrl ? a.dataUrl.slice(0, 100000) : undefined
+              }));
+              await supabase
+                .from('assignments')
+                .update({ 
+                  [supabaseRoundKey]: { ...roundData, attachments: thumbnailAttachments }
+                })
+                .eq('id', targetAssId);
+            }
           } else {
             console.log("Supabase Assignment Update with photos successful");
           }

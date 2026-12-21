@@ -14,7 +14,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { saveToGoogleSheets } from '../services/googleSheetsService';
 import { ImageZoomModal } from './ImageZoomModal';
 import { db, auth, safeFirestoreWrite, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut } from '../lib/firebase';
-import { doc, setDoc, getDoc, getDocs, collection, query, where, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocs, deleteDoc, collection, query, where, serverTimestamp } from 'firebase/firestore';
 
 interface ModelListItem {
   id: string;
@@ -241,6 +241,7 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
 
   const loadExistingSubmission = async (id: string, round: string) => {
     setLoadingData(true);
+    setDeletedAssignmentIds([]);
     try {
       console.log(`Loading submission: ${id} for Round ${round}`);
       
@@ -280,29 +281,46 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
         }
       }
 
-      if (!finalAss || finalAss.length === 0) {
-        console.log("Firestore fallback for assignments...");
+      // Always merge Firestore assignments so any model missing from Supabase is recovered
+      try {
         const q = query(collection(db, 'assignments'), where('submission_id', '==', id));
         const querySnapshot = await getDocs(q);
-        const docs: any[] = [];
-        querySnapshot.forEach((doc) => {
-          const d = doc.data();
-          docs.push({
-            id: d.id,
-            model_id: d.model_id,
-            model_name: d.model_name,
-            model_email: d.model_email,
-            color: d.color,
-            size: d.size,
-            given_for_fit_date: d.given_for_fit_date,
-            round1: d.round1,
-            round2: d.round2,
-            round3: d.round3,
-            round4: d.round4,
-            round5: d.round5
+        if (!querySnapshot.empty) {
+          const baseList = Array.isArray(finalAss) ? [...finalAss] : [];
+          const seenIds = new Set(baseList.map((item: any) => item.id).filter(Boolean));
+          const seenEmails = new Set(
+            baseList
+              .map((item: any) => (item.model_email ? String(item.model_email).trim().toLowerCase() : ''))
+              .filter(Boolean)
+          );
+
+          querySnapshot.forEach((docSnap) => {
+            const d = docSnap.data();
+            const docId = d.id || docSnap.id;
+            const emailKey = d.model_email ? String(d.model_email).trim().toLowerCase() : '';
+            if (!seenIds.has(docId) && (!emailKey || !seenEmails.has(emailKey))) {
+              seenIds.add(docId);
+              if (emailKey) seenEmails.add(emailKey);
+              baseList.push({
+                id: docId,
+                model_id: d.model_id,
+                model_name: d.model_name,
+                model_email: d.model_email,
+                color: d.color,
+                size: d.size,
+                given_for_fit_date: d.given_for_fit_date,
+                round1: d.round1,
+                round2: d.round2,
+                round3: d.round3,
+                round4: d.round4,
+                round5: d.round5
+              });
+            }
           });
-        });
-        finalAss = docs;
+          finalAss = baseList;
+        }
+      } catch (fsLoadErr) {
+        console.warn("Firestore assignment merge skipped:", fsLoadErr);
       }
 
       // Populate state
@@ -423,6 +441,8 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
     } else {
       // row.id mark logic: use deterministic ID if we have a submission ID, otherwise a temp uuid
       const aId = existingSubmissionId ? getDeterministicId(existingSubmissionId, model.email) : uuidv4();
+      // If this model was previously unchecked in this edit session, do NOT delete it on save
+      setDeletedAssignmentIds(prev => prev.filter(id => id !== aId));
       
       const newAssignment: AssignmentRow = { 
         id: aId, 
@@ -682,12 +702,14 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
       
       if (assError) {
         console.warn("Supabase Assignments batch failed, trying fallback preserving rounds:", assError);
+        const safePhotoUrlForFallback =
+          samplePhotoToStore && samplePhotoToStore.startsWith('http') ? samplePhotoToStore : null;
         const minimalAss = assignmentsWithLinks.map(a => {
-          const r1 = currentRound === '1' ? { ...a.round1Data, color: a.color, given_for_fit_date: a.givenForFitDate, sample_photo_url: samplePhotoToStore } : a.round1Data;
-          const r2 = currentRound === '2' ? { ...a.round2Data, color: a.color, given_for_fit_date: a.givenForFitDate, sample_photo_url: samplePhotoToStore } : a.round2Data;
-          const r3 = currentRound === '3' ? { ...a.round3Data, color: a.color, given_for_fit_date: a.givenForFitDate, sample_photo_url: samplePhotoToStore } : a.round3Data;
-          const r4 = currentRound === '4' ? { ...a.round4Data, color: a.color, given_for_fit_date: a.givenForFitDate, sample_photo_url: samplePhotoToStore } : a.round4Data;
-          const r5 = currentRound === '5' ? { ...a.round5Data, color: a.color, given_for_fit_date: a.givenForFitDate, sample_photo_url: samplePhotoToStore } : a.round5Data;
+          const r1 = currentRound === '1' ? { ...a.round1Data, color: a.color, given_for_fit_date: a.givenForFitDate, link: a.r1Link, sample_photo_url: safePhotoUrlForFallback } : a.round1Data;
+          const r2 = currentRound === '2' ? { ...a.round2Data, color: a.color, given_for_fit_date: a.givenForFitDate, link: a.r2Link, sample_photo_url: safePhotoUrlForFallback } : a.round2Data;
+          const r3 = currentRound === '3' ? { ...a.round3Data, color: a.color, given_for_fit_date: a.givenForFitDate, link: a.r3Link, sample_photo_url: safePhotoUrlForFallback } : a.round3Data;
+          const r4 = currentRound === '4' ? { ...a.round4Data, color: a.color, given_for_fit_date: a.givenForFitDate, link: a.r4Link, sample_photo_url: safePhotoUrlForFallback } : a.round4Data;
+          const r5 = currentRound === '5' ? { ...a.round5Data, color: a.color, given_for_fit_date: a.givenForFitDate, link: a.r5Link, sample_photo_url: safePhotoUrlForFallback } : a.round5Data;
           return {
             id: a.id,
             submission_id: submissionId,
@@ -695,7 +717,6 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
             model_email: a.modelEmail,
             color: a.color,
             size: a.size,
-            sample_photo_url: samplePhotoToStore,
             round1: r1 || null,
             round2: r2 || null,
             round3: r3 || null,
@@ -704,41 +725,49 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
           };
         });
         const { error: minErr } = await supabase.from('assignments').upsert(minimalAss);
-        if (minErr) console.error("Critical: Minimal Supabase fallback also failed:", minErr);
+        if (minErr) {
+          console.warn("Minimal batch Supabase upsert failed, retrying row-by-row:", minErr);
+          for (const row of minimalAss) {
+            const { error: singleErr } = await supabase.from('assignments').upsert(row);
+            if (singleErr) console.error(`Supabase single upsert failed for ${row.model_name}:`, singleErr);
+          }
+        }
       }
 
-      // 2b. Firestore Assignments (Critical for ModelResponseView)
+      // 2b. Firestore Assignments (Critical backup for History & ModelResponseView)
       safeFirestoreWrite(async () => {
-        for (const a of assignmentsWithLinks) {
-          const r1 = currentRound === '1' ? { ...a.round1Data, color: a.color, given_for_fit_date: a.givenForFitDate, sample_photo_url: samplePhotoToStore } : a.round1Data;
-          const r2 = currentRound === '2' ? { ...a.round2Data, color: a.color, given_for_fit_date: a.givenForFitDate, sample_photo_url: samplePhotoToStore } : a.round2Data;
-          const r3 = currentRound === '3' ? { ...a.round3Data, color: a.color, given_for_fit_date: a.givenForFitDate, sample_photo_url: samplePhotoToStore } : a.round3Data;
-          const r4 = currentRound === '4' ? { ...a.round4Data, color: a.color, given_for_fit_date: a.givenForFitDate, sample_photo_url: samplePhotoToStore } : a.round4Data;
-          const r5 = currentRound === '5' ? { ...a.round5Data, color: a.color, given_for_fit_date: a.givenForFitDate, sample_photo_url: samplePhotoToStore } : a.round5Data;
+        await Promise.all(
+          assignmentsWithLinks.map(async (a) => {
+            const r1 = currentRound === '1' ? { ...a.round1Data, color: a.color, given_for_fit_date: a.givenForFitDate, link: a.r1Link, sample_photo_url: samplePhotoToStore } : a.round1Data;
+            const r2 = currentRound === '2' ? { ...a.round2Data, color: a.color, given_for_fit_date: a.givenForFitDate, link: a.r2Link, sample_photo_url: samplePhotoToStore } : a.round2Data;
+            const r3 = currentRound === '3' ? { ...a.round3Data, color: a.color, given_for_fit_date: a.givenForFitDate, link: a.r3Link, sample_photo_url: samplePhotoToStore } : a.round3Data;
+            const r4 = currentRound === '4' ? { ...a.round4Data, color: a.color, given_for_fit_date: a.givenForFitDate, link: a.r4Link, sample_photo_url: samplePhotoToStore } : a.round4Data;
+            const r5 = currentRound === '5' ? { ...a.round5Data, color: a.color, given_for_fit_date: a.givenForFitDate, link: a.r5Link, sample_photo_url: samplePhotoToStore } : a.round5Data;
 
-          await setDoc(doc(db, 'assignments', a.id), {
-            id: a.id,
-            submission_id: submissionId,
-            model_id: a.modelId,
-            model_name: a.modelName,
-            model_email: a.modelEmail,
-            color: a.color,
-            size: a.size,
-            given_for_fit_date: a.givenForFitDate,
-            sample_photo_url: samplePhotoToStore,
-            r1_link: a.r1Link,
-            r2_link: a.r2Link,
-            r3_link: a.r3Link,
-            r4_link: a.r4Link,
-            r5_link: a.r5Link,
-            round1: r1 || null,
-            round2: r2 || null,
-            round3: r3 || null,
-            round4: r4 || null,
-            round5: r5 || null,
-            last_updated: serverTimestamp()
-          }, { merge: true });
-        }
+            await setDoc(doc(db, 'assignments', a.id), {
+              id: a.id,
+              submission_id: submissionId,
+              model_id: a.modelId || null,
+              model_name: a.modelName,
+              model_email: a.modelEmail,
+              color: a.color,
+              size: a.size,
+              given_for_fit_date: a.givenForFitDate,
+              sample_photo_url: samplePhotoToStore,
+              r1_link: a.r1Link,
+              r2_link: a.r2Link,
+              r3_link: a.r3Link,
+              r4_link: a.r4Link,
+              r5_link: a.r5Link,
+              round1: r1 || null,
+              round2: r2 || null,
+              round3: r3 || null,
+              round4: r4 || null,
+              round5: r5 || null,
+              last_updated: serverTimestamp()
+            }, { merge: true });
+          })
+        );
       });
 
       // 2b-2. Local Storage Instant Cache (Enables 0ms opening for any feedback form)
@@ -775,10 +804,20 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
         });
       } catch (e) {}
 
-      // 2c. Handle Deletions (Supabase & Firestore)
+      // 2c. Handle Deletions (Supabase & Firestore) — never delete any ID that is currently active
       if (editMode && deletedAssignmentIds.length > 0) {
-        console.log("Deleting assignments:", deletedAssignmentIds);
-        await supabase.from('assignments').delete().in('id', deletedAssignmentIds);
+        const activeIds = new Set(assignmentsWithLinks.map(a => a.id));
+        const idsToDelete: string[] = Array.from(new Set<string>(deletedAssignmentIds)).filter(
+          (id): id is string => Boolean(id) && !activeIds.has(id)
+        );
+        if (idsToDelete.length > 0) {
+          console.log("Deleting assignments:", idsToDelete);
+          await supabase.from('assignments').delete().in('id', idsToDelete);
+          safeFirestoreWrite(async () => {
+            await Promise.all(idsToDelete.map(delId => deleteDoc(doc(db, 'assignments', delId))));
+          });
+        }
+        setDeletedAssignmentIds([]);
       }
 
       // 3. Google Sheets Sync (Sequential with delay to prevent Google Apps Script lock timeouts)
@@ -864,14 +903,25 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
             email_sent: editMode ? notifyModelsOnUpdate : true,
             synced_at: new Date().toISOString()
           };
+          const mergedRoundPayload = {
+            ...(a[`round${currentRound}Data`] || {}),
+            color: a.color,
+            given_for_fit_date: a.givenForFitDate,
+            link: currentLink,
+            sample_photo_url: samplePhotoToStore,
+            ...syncUpdate
+          };
           try {
             await supabase.from('assignments').update({
-              [`round${currentRound}`]: {
-                ...(a[`round${currentRound}Data`] || {}),
-                ...syncUpdate
-              }
+              [`round${currentRound}`]: mergedRoundPayload
             }).eq('id', a.id);
           } catch (e) {}
+          safeFirestoreWrite(async () => {
+            await setDoc(doc(db, 'assignments', a.id), {
+              ...syncUpdate,
+              [`round${currentRound}`]: mergedRoundPayload
+            }, { merge: true });
+          });
         }
 
         // 600ms delay between calls to let Google Apps Script release the lock cleanly

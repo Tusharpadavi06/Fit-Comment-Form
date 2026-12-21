@@ -91,7 +91,16 @@ export const isAssignmentSynced = (sub: Submission, a: any): boolean => {
 
   // 2. Explicit DB flags
   if (a.sheet_synced === true || a.email_sent === true) return true;
-  if (a.round1?.sheet_synced === true || a.round1?.email_sent === true) return true;
+  if (
+    (['1', '2', '3', '4', '5'] as const).some(
+      (r) =>
+        a[`round${r}`]?.sheet_synced === true ||
+        a[`round${r}`]?.email_sent === true ||
+        Boolean(a[`round${r}`]?.synced_at)
+    )
+  ) {
+    return true;
+  }
 
   // 3. If model submitted feedback or photos, they definitely got their link & were saved
   const checkRoundSubmitted = (rd: any) =>
@@ -647,51 +656,137 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
       if (data) {
         let mergedData: any[] = data as any[];
 
-        // Silently merge any model feedback recorded in Firestore (in case a past Supabase update missed a column)
+        // Silently merge any model feedback, sync flags, AND missing assignments recorded in Firestore
         try {
-          const fsSnap = await getDocs(collection(db, 'assignments'));
+          const [fsSnap, fsSubsSnap] = await Promise.all([
+            getDocs(collection(db, 'assignments')),
+            getDocs(collection(db, 'submissions')),
+          ]);
           if (!fsSnap.empty) {
             const fsMap = new Map<string, any>();
+            const fsBySubId = new Map<string, any[]>();
+            const fsByStyleSeries = new Map<string, any[]>();
+            const fsSubKeyById = new Map<string, string>();
+
+            fsSubsSnap.forEach((sDoc) => {
+              const sd: any = sDoc.data();
+              const styleKey = String(sd.style_number || '').trim().toLowerCase();
+              const seriesKey = String(sd.series || '').trim().toLowerCase();
+              if (styleKey) {
+                const comboKey = `${styleKey}__${seriesKey}`;
+                fsSubKeyById.set(sDoc.id, comboKey);
+                if (sd.id) fsSubKeyById.set(sd.id, comboKey);
+              }
+            });
+
             fsSnap.forEach((docSnap) => {
-              const ad = docSnap.data();
+              const raw: any = docSnap.data();
+              const ad: any = { ...raw, id: raw.id || docSnap.id };
               fsMap.set(docSnap.id, ad);
               if (ad.id) fsMap.set(ad.id, ad);
+              if (ad.submission_id) {
+                const existingList = fsBySubId.get(ad.submission_id) || [];
+                existingList.push(ad);
+                fsBySubId.set(ad.submission_id, existingList);
+
+                const comboKey = fsSubKeyById.get(ad.submission_id);
+                if (comboKey) {
+                  const styleList = fsByStyleSeries.get(comboKey) || [];
+                  styleList.push(ad);
+                  fsByStyleSeries.set(comboKey, styleList);
+                }
+              }
             });
 
             mergedData = mergedData.map((sub: any) => {
-              if (!Array.isArray(sub.assignments)) return sub;
+              const supaAssignments = Array.isArray(sub.assignments) ? sub.assignments : [];
+              const seenIds = new Set<string>();
+              const seenEmails = new Set<string>();
+
+              const mergedAssignments = supaAssignments.map((a: any) => {
+                if (a.id) seenIds.add(a.id);
+                if (a.model_email) seenEmails.add(String(a.model_email).trim().toLowerCase());
+
+                const fsDoc = fsMap.get(a.id);
+                if (!fsDoc) return a;
+                const next = {
+                  ...a,
+                  sheet_synced: a.sheet_synced === true || fsDoc.sheet_synced === true,
+                  email_sent: a.email_sent === true || fsDoc.email_sent === true,
+                };
+                (['1', '2', '3', '4', '5'] as const).forEach((r) => {
+                  const fsRound = fsDoc[`round${r}`] || fsDoc[`round_${r}`];
+                  if (fsRound) {
+                    const supaRound = a[`round${r}`] || {};
+                    next[`round${r}`] = {
+                      ...fsRound,
+                      ...supaRound,
+                      color: supaRound.color || fsRound.color,
+                      given_for_fit_date: supaRound.given_for_fit_date || fsRound.given_for_fit_date,
+                      link: supaRound.link || fsRound.link,
+                      sample_photo_url: supaRound.sample_photo_url || fsRound.sample_photo_url,
+                      sheet_synced: supaRound.sheet_synced === true || fsRound.sheet_synced === true,
+                      email_sent: supaRound.email_sent === true || fsRound.email_sent === true,
+                      synced_at: supaRound.synced_at || fsRound.synced_at,
+                      // Preserve feedback fields from Firestore if Supabase round lacks them
+                      received_date: supaRound.received_date || fsRound.received_date,
+                      fit_date: supaRound.fit_date || fsRound.fit_date,
+                      comments_date: supaRound.comments_date || fsRound.comments_date,
+                      comments_received_date:
+                        supaRound.comments_received_date || fsRound.comments_received_date,
+                      before_wash: supaRound.before_wash || fsRound.before_wash,
+                      after_wash: supaRound.after_wash || fsRound.after_wash,
+                      fabric_trims: supaRound.fabric_trims || fsRound.fabric_trims,
+                      submitted_at: supaRound.submitted_at || fsRound.submitted_at,
+                      attachments:
+                        Array.isArray(supaRound.attachments) && supaRound.attachments.length > 0
+                          ? supaRound.attachments
+                          : fsRound.attachments,
+                    };
+                  }
+                });
+                return next;
+              });
+
+              // Recover any assignments in Firestore matching submission_id OR exact style_number + series
+              const subComboKey = `${String(sub.style_number || '').trim().toLowerCase()}__${String(
+                sub.series || ''
+              )
+                .trim()
+                .toLowerCase()}`;
+              const candidateList = [
+                ...(fsBySubId.get(sub.id) || []),
+                ...(fsByStyleSeries.get(subComboKey) || []),
+              ];
+              candidateList.forEach((fsDoc: any) => {
+                const emailKey = fsDoc.model_email
+                  ? String(fsDoc.model_email).trim().toLowerCase()
+                  : '';
+                const alreadyExists =
+                  (fsDoc.id && seenIds.has(fsDoc.id)) || (emailKey && seenEmails.has(emailKey));
+                if (!alreadyExists && (fsDoc.model_name || fsDoc.model_email)) {
+                  if (fsDoc.id) seenIds.add(fsDoc.id);
+                  if (emailKey) seenEmails.add(emailKey);
+                  mergedAssignments.push({
+                    id: fsDoc.id,
+                    model_name: fsDoc.model_name || 'Assigned Model',
+                    model_email: fsDoc.model_email || '',
+                    color: fsDoc.color || '',
+                    size: fsDoc.size || '',
+                    sheet_synced: fsDoc.sheet_synced === true,
+                    email_sent: fsDoc.email_sent === true,
+                    round1: fsDoc.round1 || fsDoc.round_1 || null,
+                    round2: fsDoc.round2 || fsDoc.round_2 || null,
+                    round3: fsDoc.round3 || fsDoc.round_3 || null,
+                    round4: fsDoc.round4 || fsDoc.round_4 || null,
+                    round5: fsDoc.round5 || fsDoc.round_5 || null,
+                  });
+                }
+              });
+
               return {
                 ...sub,
-                assignments: sub.assignments.map((a: any) => {
-                  const fsDoc = fsMap.get(a.id);
-                  if (!fsDoc) return a;
-                  const next = { ...a };
-                  (['1', '2', '3', '4', '5'] as const).forEach((r) => {
-                    const fsRound = fsDoc[`round${r}`] || fsDoc[`round_${r}`];
-                    if (fsRound) {
-                      next[`round${r}`] = {
-                        ...fsRound,
-                        ...(a[`round${r}`] || {}),
-                        // Preserve feedback fields from Firestore if Supabase round lacks them
-                        received_date: a[`round${r}`]?.received_date || fsRound.received_date,
-                        fit_date: a[`round${r}`]?.fit_date || fsRound.fit_date,
-                        comments_date: a[`round${r}`]?.comments_date || fsRound.comments_date,
-                        comments_received_date:
-                          a[`round${r}`]?.comments_received_date || fsRound.comments_received_date,
-                        before_wash: a[`round${r}`]?.before_wash || fsRound.before_wash,
-                        after_wash: a[`round${r}`]?.after_wash || fsRound.after_wash,
-                        fabric_trims: a[`round${r}`]?.fabric_trims || fsRound.fabric_trims,
-                        submitted_at: a[`round${r}`]?.submitted_at || fsRound.submitted_at,
-                        attachments:
-                          Array.isArray(a[`round${r}`]?.attachments) &&
-                          a[`round${r}`].attachments.length > 0
-                            ? a[`round${r}`].attachments
-                            : fsRound.attachments,
-                      };
-                    }
-                  });
-                  return next;
-                }),
+                assignments: mergedAssignments,
               };
             });
           }

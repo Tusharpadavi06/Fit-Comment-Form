@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase, supabaseUrl, supabaseAnonKey } from '../lib/supabase';
 import { db, safeFirestoreWrite } from '../lib/firebase';
-import { doc, updateDoc, getDoc, collection, query, where, getDocs, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, collection, query, where, getDocs, serverTimestamp } from 'firebase/firestore';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from './ui/card';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -206,6 +206,34 @@ interface ModelResponseViewProps {
   round: string;
 }
 
+// Strict assignment matcher: NEVER falls back to another model's record (prevents cross-model feedback leaks!)
+const matchesAssignmentStrict = (
+  candidate: any,
+  sId: string,
+  aId: string,
+  urlEmail: string
+): boolean => {
+  if (!candidate) return false;
+  const candId = String(candidate.id || '').trim();
+  const candEmail = String(candidate.model_email || candidate.modelEmail || '').trim().toLowerCase();
+  const cleanUrlEmail = (urlEmail || '').trim().toLowerCase();
+
+  // If both URL and candidate have emails and they differ, it is definitely NOT this model
+  if (cleanUrlEmail && candEmail && candEmail !== cleanUrlEmail) {
+    return false;
+  }
+  if (aId && candId && candId === aId) {
+    return true;
+  }
+  if (sId && aId && candEmail && getDeterministicId(sId, candEmail) === aId) {
+    return true;
+  }
+  if (cleanUrlEmail && candEmail && candEmail === cleanUrlEmail) {
+    return true;
+  }
+  return false;
+};
+
 // Helper to retrieve cached or URL-based initial data synchronously (0ms load)
 const getInitialFeedbackData = (sIdProp: string, aIdProp: string) => {
   let initialSub: any = null;
@@ -221,21 +249,27 @@ const getInitialFeedbackData = (sIdProp: string, aIdProp: string) => {
       const styleNo = urlParams.get('styleNo') || urlParams.get('style_number');
       const sampleType = urlParams.get('sampleType') || urlParams.get('type_of_sample');
       const modelName = urlParams.get('modelName') || urlParams.get('name');
-      const modelEmail = urlParams.get('modelEmail') || urlParams.get('email');
+      const modelEmail = (urlParams.get('modelEmail') || urlParams.get('email') || '').trim();
       const size = urlParams.get('size');
       const colorParam = urlParams.get('color');
       const givenDate = urlParams.get('givenDate') || urlParams.get('date');
       const tabNameParam = urlParams.get('tabName') || urlParams.get('series') || '';
       const samplePhotoParam = urlParams.get('samplePhoto') || urlParams.get('samplePhotoUrl') || '';
 
-      // 1. Check local key-value caches
+      // 1. Check local key-value caches (strictly verify cached assignment matches URL model!)
       const cachedSubStr = localStorage.getItem(`fit_cache_sub_${sId}`);
       if (cachedSubStr) {
         initialSub = JSON.parse(cachedSubStr);
       }
       const cachedAssStr = localStorage.getItem(`fit_cache_ass_${aId}`);
       if (cachedAssStr) {
-        initialAss = JSON.parse(cachedAssStr);
+        const parsedAss = JSON.parse(cachedAssStr);
+        if (matchesAssignmentStrict(parsedAss, sId, aId, modelEmail)) {
+          initialAss = parsedAss;
+        } else {
+          // Clear previously poisoned cache entry from older bug
+          try { localStorage.removeItem(`fit_cache_ass_${aId}`); } catch {}
+        }
       }
 
       // Check local sample photo cache
@@ -245,25 +279,20 @@ const getInitialFeedbackData = (sIdProp: string, aIdProp: string) => {
         initialSub = { ...(initialSub || {}), sample_photo_url: cachedPhoto };
       }
       
-      // 2. Check assignment list cache for this submission
+      // 2. Check assignment list cache for this submission (strict match only!)
       if (!initialAss && sId) {
         const cachedListStr = localStorage.getItem(`fit_cache_ass_list_${sId}`);
         if (cachedListStr) {
           const list = JSON.parse(cachedListStr);
           if (Array.isArray(list) && list.length > 0) {
-            const cleanAId = aId.toLowerCase();
             initialAss = list.find((a: any) =>
-              a.id === aId ||
-              getDeterministicId(sId, a.model_email || a.modelEmail || '') === aId ||
-              (a.model_email && cleanAId.includes(a.model_email.toLowerCase().split('@')[0])) ||
-              (a.model_name && cleanAId.includes(a.model_name.toLowerCase().replace(/\s/g, '')))
-            );
-            if (!initialAss && list.length === 1) initialAss = list[0];
+              matchesAssignmentStrict(a, sId, aId, modelEmail)
+            ) || null;
           }
         }
       }
 
-      // 3. Check full submissions list cache
+      // 3. Check full submissions list cache (strict match only!)
       if (!initialSub || !initialAss) {
         const fullCacheStr = localStorage.getItem('fit_submissions_cache');
         if (fullCacheStr) {
@@ -272,15 +301,10 @@ const getInitialFeedbackData = (sIdProp: string, aIdProp: string) => {
             const foundSub = fullList.find((s: any) => s.id === sId || s.style_number === sId);
             if (foundSub) {
               if (!initialSub) initialSub = foundSub;
-              if (!initialAss && foundSub.assignments) {
-                const cleanAId = aId.toLowerCase();
+              if (!initialAss && Array.isArray(foundSub.assignments)) {
                 initialAss = foundSub.assignments.find((a: any) =>
-                  a.id === aId ||
-                  getDeterministicId(sId, a.model_email || a.modelEmail || '') === aId ||
-                  (a.model_email && cleanAId.includes(a.model_email.toLowerCase().split('@')[0])) ||
-                  (a.model_name && cleanAId.includes(a.model_name.toLowerCase().replace(/\s/g, '')))
-                );
-                if (!initialAss && foundSub.assignments.length === 1) initialAss = foundSub.assignments[0];
+                  matchesAssignmentStrict(a, sId, aId, modelEmail)
+                ) || null;
               }
             }
           }
@@ -467,7 +491,10 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
           return;
         }
 
-        // 1. Supabase Fast Joined Fetcher (1 Network Trip)
+        const urlParamsForMatch = new URLSearchParams(window.location.search);
+        const urlModelEmail = (urlParamsForMatch.get('modelEmail') || urlParamsForMatch.get('email') || '').trim().toLowerCase();
+
+        // 1. Supabase Fast Joined Fetcher (1 Network Trip) — STRICT model matching only!
         const fetchSupabase = async () => {
           try {
             if (!supabase) return null;
@@ -487,27 +514,14 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
               const sub = { ...subWithAss };
               delete sub.assignments;
 
-              let matchedAss = assignmentsList.find((a: any) => a.id === aId);
-              if (!matchedAss && aId) {
-                const cleanAId = aId.toLowerCase();
-                matchedAss = assignmentsList.find((a: any) => 
-                  a.id === aId || 
-                  getDeterministicId(sId, a.model_email || a.modelEmail || '') === aId ||
-                  (a.model_email && cleanAId.includes(a.model_email.toLowerCase().split('@')[0])) ||
-                  (a.model_name && cleanAId.includes(a.model_name.toLowerCase().replace(/\s/g, '')))
-                );
-              }
-              if (!matchedAss && assignmentsList.length === 1) {
-                matchedAss = assignmentsList[0];
-              }
-              if (!matchedAss && assignmentsList.length > 0) {
-                matchedAss = assignmentsList[0];
-              }
+              const matchedAss = assignmentsList.find((a: any) =>
+                matchesAssignmentStrict(a, sId, aId, urlModelEmail)
+              ) || null;
 
               return { sub, ass: matchedAss, allAss: assignmentsList };
             }
 
-            // Fallback A: Lookup assignment directly by ID
+            // Fallback A: Lookup assignment directly by ID (verify email doesn't conflict!)
             if (aId) {
               const { data: directAssList } = await supabase
                 .from('assignments')
@@ -516,19 +530,22 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
                 .limit(1);
 
               if (directAssList && directAssList.length > 0) {
-                const ass = directAssList[0];
-                const actualSubId = ass.submission_id || sId;
-                const { data: sub } = await supabase
-                  .from('submissions')
-                  .select('*')
-                  .eq('id', actualSubId)
-                  .maybeSingle();
+                const candidate = directAssList[0];
+                const ass = matchesAssignmentStrict(candidate, sId, aId, urlModelEmail) ? candidate : null;
+                if (ass) {
+                  const actualSubId = ass.submission_id || sId;
+                  const { data: sub } = await supabase
+                    .from('submissions')
+                    .select('*')
+                    .eq('id', actualSubId)
+                    .maybeSingle();
 
-                return { sub: sub || null, ass, allAss: directAssList };
+                  return { sub: sub || null, ass, allAss: directAssList };
+                }
               }
             }
 
-            // Fallback B: If sId is a style number rather than UUID
+            // Fallback B: If sId is a style number rather than UUID (strict match only!)
             const { data: subByStyle } = await supabase
               .from('submissions')
               .select('*, assignments(*)')
@@ -539,13 +556,9 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
               const assignmentsList: any[] = subByStyle.assignments || [];
               const sub = { ...subByStyle };
               delete sub.assignments;
-              const cleanAId = aId.toLowerCase();
-              const matchedAss = assignmentsList.find((a: any) => 
-                a.id === aId || 
-                getDeterministicId(sub.id, a.model_email || a.modelEmail || '') === aId ||
-                (a.model_email && cleanAId.includes(a.model_email.toLowerCase().split('@')[0])) ||
-                (a.model_name && cleanAId.includes(a.model_name.toLowerCase().replace(/\s/g, '')))
-              ) || assignmentsList[0];
+              const matchedAss = assignmentsList.find((a: any) =>
+                matchesAssignmentStrict(a, sub.id, aId, urlModelEmail)
+              ) || null;
 
               return { sub, ass: matchedAss, allAss: assignmentsList };
             }
@@ -555,7 +568,7 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
           return null;
         };
 
-        // 2. Firestore Concurrent Fetcher with strict 2.5s Timeout
+        // 2. Firestore Concurrent Fetcher with strict 2.5s Timeout — STRICT model matching only!
         const fetchFirestore = async () => {
           if (!db) return null;
           const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500));
@@ -570,22 +583,19 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
               ]);
 
               let sub = subDoc?.exists() ? { id: subDoc.id, ...subDoc.data() } : null;
-              let ass = assDoc?.exists() ? { id: assDoc.id, ...assDoc.data() } : null;
+              let ass: any = assDoc?.exists() ? { id: assDoc.id, ...assDoc.data() } : null;
+              if (ass && !matchesAssignmentStrict(ass, sId, aId, urlModelEmail)) {
+                ass = null;
+              }
 
               if (!ass && sId) {
                 const assQ = query(collection(db, 'assignments'), where('submission_id', '==', sId));
                 const snap = await getDocs(assQ).catch(() => null);
                 if (snap && !snap.empty) {
                   const allAss = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                  const cleanAId = aId.toLowerCase();
-                  ass = allAss.find((a: any) => 
-                    a.id === aId || 
-                    getDeterministicId(sId, a.model_email || a.modelEmail || '') === aId ||
-                    (a.model_email && cleanAId.includes(a.model_email.toLowerCase().split('@')[0])) ||
-                    (a.model_name && cleanAId.includes(a.model_name.toLowerCase().replace(/\s/g, '')))
-                  );
-                  if (!ass && allAss.length === 1) ass = allAss[0];
-                  if (!ass && allAss.length > 0) ass = allAss[0];
+                  ass = allAss.find((a: any) =>
+                    matchesAssignmentStrict(a, sId, aId, urlModelEmail)
+                  ) || null;
                 }
               }
 
@@ -755,7 +765,14 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
     // Set resolved date directly - DO NOT fallback to today's date or created_at!
     setGivenForFitDate(resolvedFitDate || '');
 
-    // 3. Current active round saved data pre-fill (if already submitted/saved previously in this round)
+    // 3. Reset form state first so no previous model's feedback ever leaks into this round/link
+    setBeforeWash('');
+    setAfterWash('');
+    setFabricTrims('');
+    setAttachments([]);
+    setHasExistingSubmission(false);
+
+    // Current active round saved data pre-fill (if already submitted/saved previously in this round)
     let loadedReceivedDate = '';
     let loadedCommentsDate = '';
     let foundExisting = false;
@@ -922,7 +939,9 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
       setCompleted(true);
       toast.success('Submission Successful!');
 
-      // Firebase Save
+      const targetAssId = aId || assignmentData?.id;
+
+      // Firebase Save (use setDoc with merge so even recovered/old links save under THIS model's own doc)
       safeFirestoreWrite(async () => {
         const fbRoundKey = `round_${round}`;
         const roundPayload = {
@@ -938,16 +957,22 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
           submitted_at: serverTimestamp()
         };
 
-        await updateDoc(doc(db, 'assignments', aId), {
+        await setDoc(doc(db, 'assignments', targetAssId), {
+          id: targetAssId,
+          submission_id: sId,
+          model_name: assignmentData.model_name || assignmentData.modelName || '',
+          model_email: assignmentData.model_email || assignmentData.modelEmail || '',
+          size: assignmentData.size || '',
+          color: color || assignmentData.color || assignmentData.modelColor || '',
           [fbRoundKey]: roundPayload,
           [`round${round}`]: roundPayload,
           last_updated: serverTimestamp()
-        });
+        }, { merge: true });
       });
 
-      // 1b. Supabase Update (Sync round data & photos to Supabase)
+      // 1b. Supabase Update (Sync round data & photos strictly under THIS model's own ID)
       try {
-        if (assignmentId) {
+        if (targetAssId) {
           const supabaseRoundKey = `round${round}`; // round1, round2, round3
           const roundData = {
             fit_date: yyyymmddToDdmmyyyy(receivedDate),
@@ -969,9 +994,8 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
             submitted_at: new Date().toISOString()
           };
           
-          console.log(`Updating Supabase Assignment ${assignmentId} for Round ${round}...`);
+          console.log(`Updating Supabase Assignment ${targetAssId} for Round ${round}...`);
           
-          const targetAssId = assignmentData?.id || assignmentId || aId;
           const { error: updErr } = await supabase
             .from('assignments')
             .update({ 

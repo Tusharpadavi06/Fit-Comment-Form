@@ -72,7 +72,14 @@ export function buildFeedbackLink(
 
   const roundNum = round || '1';
   const rData = assignment?.[`round${roundNum}`] || {};
-  if (rData?.link && typeof rData.link === 'string' && rData.link.startsWith('http')) {
+  if (
+    rData?.link &&
+    typeof rData.link === 'string' &&
+    rData.link.startsWith('http') &&
+    assignment?.id &&
+    rData.link.includes(`assignmentId=${assignment.id}`) &&
+    rData.link.includes(`round=${roundNum}`)
+  ) {
     return rData.link;
   }
 

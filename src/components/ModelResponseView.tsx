@@ -8,7 +8,7 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Textarea } from './ui/textarea';
 import { Badge } from './ui/badge';
-import { Loader2, CheckCircle2, Info, Calendar as CalendarIcon, MessageSquare, UploadCloud, X, FileText, Paperclip, Download, Copy, Send, Printer, Eye, EyeOff, ZoomIn, Maximize2, Camera, Image as ImageIcon } from 'lucide-react';
+import { Loader2, CheckCircle2, Info, Calendar as CalendarIcon, MessageSquare, UploadCloud, X, FileText, Paperclip, Download, Copy, Send, Printer, Eye, EyeOff, ZoomIn, Maximize2, Camera, Image as ImageIcon, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { saveToGoogleSheets } from '../services/googleSheetsService';
 import { getSeriesFromStyleNumber, getDeterministicId } from '../lib/series-utils';
@@ -800,6 +800,9 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
           setFabricTrims(roundData.fabric_trims || roundData.fabricTrims);
           foundExisting = true;
         }
+        if (roundData.submitted_at || roundData.submittedAt) {
+          foundExisting = true;
+        }
         if (roundData.attachments && Array.isArray(roundData.attachments)) {
           setAttachments(roundData.attachments);
         }
@@ -923,6 +926,10 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    if (hasExistingSubmission) {
+      toast.info(`Feedback for Round ${round} is already submitted and locked.`);
+      return;
+    }
     
     setSubmitting(true);
     const sId = (submissionId || '').trim();
@@ -935,7 +942,8 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
         throw new Error("Form data not loaded properly. Please refresh and try again.");
       }
 
-      // Show success state early
+      // Show success state early & lock form in memory
+      setHasExistingSubmission(true);
       setCompleted(true);
       toast.success('Submission Successful!');
 
@@ -1042,6 +1050,7 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
               [`round${round}`]: roundData,
               [`round_${round}`]: roundData
             };
+            setAssignmentData(updatedAss);
             localStorage.setItem(`fit_cache_ass_${aId}`, JSON.stringify(updatedAss));
             if (targetAssId) {
               localStorage.setItem(`fit_cache_ass_${targetAssId}`, JSON.stringify(updatedAss));
@@ -1597,18 +1606,20 @@ designer02@soie.in`;
           <div className="h-full bg-indigo-600 animate-pulse w-full" />
         </div>
       )}
-      {/* Existing Submission Notice Banner & Report Preview Toggle */}
+      {/* Locked Submission Banner & Report Preview Toggle */}
       {hasExistingSubmission && (
-        <div className="no-print bg-amber-50/90 border border-amber-200/80 rounded-2xl p-4 md:p-5 shadow-sm space-y-3">
+        <div className="no-print bg-emerald-50/95 border border-emerald-200 rounded-2xl p-4 md:p-5 shadow-sm space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="h-9 w-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 mt-0.5">
+                <Lock className="w-4 h-4" />
+              </div>
               <div>
-                <p className="text-sm font-bold text-amber-950">
-                  Feedback for {getRoundName(round)} has already been recorded
+                <p className="text-sm font-bold text-emerald-950">
+                  Feedback Submitted &amp; Locked ({getRoundName(round)})
                 </p>
-                <p className="text-xs text-amber-800">
-                  You can view and download your signed Quality Feedback report anytime, or make changes and re-submit below.
+                <p className="text-xs text-emerald-800 mt-0.5">
+                  Thank you! Your feedback for this round has already been submitted. This link is now read-only and cannot be edited or resubmitted.
                 </p>
               </div>
             </div>
@@ -1617,7 +1628,7 @@ designer02@soie.in`;
               type="button"
               variant="outline"
               onClick={() => setShowReportPreview(!showReportPreview)}
-              className="border-amber-300 text-amber-950 hover:bg-amber-100/70 shrink-0 text-xs h-9 px-3.5 flex items-center gap-1.5 font-medium self-start sm:self-auto"
+              className="border-emerald-300 text-emerald-950 bg-white hover:bg-emerald-100/70 shrink-0 text-xs h-9 px-3.5 flex items-center gap-1.5 font-medium self-start sm:self-auto cursor-pointer"
             >
               {showReportPreview ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               {showReportPreview ? 'Hide Report Preview' : 'View / Download Report'}
@@ -1626,7 +1637,7 @@ designer02@soie.in`;
 
           {/* Expanded Report Preview & Actions */}
           {showReportPreview && (
-            <div className="pt-3 border-t border-amber-200/60 space-y-4 animate-in fade-in duration-200">
+            <div className="pt-3 border-t border-emerald-200/70 space-y-4 animate-in fade-in duration-200">
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
@@ -1780,7 +1791,11 @@ designer02@soie.in`;
         <Card className="shadow-lg border-2 border-primary/5">
           <CardHeader className="border-b bg-white">
             <CardTitle className="text-lg">Response Form</CardTitle>
-            <CardDescription>Fill in the fitting details below</CardDescription>
+            <CardDescription>
+              {hasExistingSubmission
+                ? 'Read-only view — feedback for this round has already been submitted and locked.'
+                : 'Fill in the fitting details below'}
+            </CardDescription>
           </CardHeader>
           <CardContent className="pt-6 space-y-6">
             <div className="grid md:grid-cols-2 gap-6">
@@ -1806,7 +1821,9 @@ designer02@soie.in`;
                     value={color}
                     onChange={(e) => setColor(e.target.value)}
                     placeholder="Enter new color name..."
-                    className="border-primary/20 focus:border-primary"
+                    className={`border-primary/20 focus:border-primary ${hasExistingSubmission ? 'bg-slate-50 text-slate-600 cursor-not-allowed' : ''}`}
+                    disabled={hasExistingSubmission}
+                    readOnly={hasExistingSubmission}
                     required
                   />
                 </div>
@@ -1820,7 +1837,9 @@ designer02@soie.in`;
                   type="date"
                   value={receivedDate}
                   onChange={(e) => setReceivedDate(e.target.value)}
-                  className="border-primary/20 focus:border-primary"
+                  className={`border-primary/20 focus:border-primary ${hasExistingSubmission ? 'bg-slate-50 text-slate-600 cursor-not-allowed' : ''}`}
+                  disabled={hasExistingSubmission}
+                  readOnly={hasExistingSubmission}
                   required
                 />
               </div>
@@ -1833,7 +1852,9 @@ designer02@soie.in`;
                   type="date"
                   value={commentsReceivedDate}
                   onChange={(e) => setCommentsReceivedDate(e.target.value)}
-                  className="border-primary/20 focus:border-primary"
+                  className={`border-primary/20 focus:border-primary ${hasExistingSubmission ? 'bg-slate-50 text-slate-600 cursor-not-allowed' : ''}`}
+                  disabled={hasExistingSubmission}
+                  readOnly={hasExistingSubmission}
                   required
                 />
               </div>
@@ -1845,7 +1866,9 @@ designer02@soie.in`;
                 placeholder="Enter comments..." 
                 value={beforeWash}
                 onChange={(e) => setBeforeWash(e.target.value)}
-                className="min-h-[100px] resize-none"
+                className={`min-h-[100px] resize-none ${hasExistingSubmission ? 'bg-slate-50 text-slate-600 cursor-not-allowed' : ''}`}
+                disabled={hasExistingSubmission}
+                readOnly={hasExistingSubmission}
                 required
               />
             </div>
@@ -1856,7 +1879,9 @@ designer02@soie.in`;
                 placeholder="Enter comments..." 
                 value={afterWash}
                 onChange={(e) => setAfterWash(e.target.value)}
-                className="min-h-[100px] resize-none"
+                className={`min-h-[100px] resize-none ${hasExistingSubmission ? 'bg-slate-50 text-slate-600 cursor-not-allowed' : ''}`}
+                disabled={hasExistingSubmission}
+                readOnly={hasExistingSubmission}
                 required
               />
             </div>
@@ -1867,7 +1892,9 @@ designer02@soie.in`;
                 placeholder="Enter comments..." 
                 value={fabricTrims}
                 onChange={(e) => setFabricTrims(e.target.value)}
-                className="min-h-[100px] resize-none"
+                className={`min-h-[100px] resize-none ${hasExistingSubmission ? 'bg-slate-50 text-slate-600 cursor-not-allowed' : ''}`}
+                disabled={hasExistingSubmission}
+                readOnly={hasExistingSubmission}
                 required
               />
             </div>
@@ -1887,44 +1914,83 @@ designer02@soie.in`;
                 Upload fit pictures, garment details, before/after wash comparison, or trims issues (JPG, PNG, WEBP, PDF - max 10MB per file).
               </p>
 
-              {/* Native Mobile & Desktop Upload Controls */}
-              <div className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Option 1: Native Mobile Camera Capture */}
-                  <div className="relative overflow-hidden flex items-center justify-center gap-2.5 px-4 py-3.5 bg-indigo-50 hover:bg-indigo-100 active:bg-indigo-200 border-2 border-indigo-200 text-indigo-900 rounded-xl cursor-pointer transition-all shadow-xs group">
-                    <Camera className="w-5 h-5 text-indigo-600 shrink-0 pointer-events-none group-hover:scale-110 transition-transform" />
-                    <div className="text-left pointer-events-none">
-                      <p className="text-xs font-bold leading-tight">Take Photo (Camera)</p>
-                      <p className="text-[10px] text-indigo-700">Open mobile camera directly</p>
+              {/* Native Mobile & Desktop Upload Controls (hidden once submitted & locked) */}
+              {!hasExistingSubmission && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Option 1: Native Mobile Camera Capture */}
+                    <div className="relative overflow-hidden flex items-center justify-center gap-2.5 px-4 py-3.5 bg-indigo-50 hover:bg-indigo-100 active:bg-indigo-200 border-2 border-indigo-200 text-indigo-900 rounded-xl cursor-pointer transition-all shadow-xs group">
+                      <Camera className="w-5 h-5 text-indigo-600 shrink-0 pointer-events-none group-hover:scale-110 transition-transform" />
+                      <div className="text-left pointer-events-none">
+                        <p className="text-xs font-bold leading-tight">Take Photo (Camera)</p>
+                        <p className="text-[10px] text-indigo-700">Open mobile camera directly</p>
+                      </div>
+                      <input 
+                        id="mobile-camera-capture"
+                        type="file" 
+                        accept="image/*" 
+                        capture="environment"
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-30"
+                        disabled={uploadingFiles || hasExistingSubmission}
+                        onChange={(e) => {
+                          handleFileUpload(e.target.files);
+                          e.target.value = '';
+                        }}
+                      />
                     </div>
-                    <input 
-                      id="mobile-camera-capture"
-                      type="file" 
-                      accept="image/*" 
-                      capture="environment"
-                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-30"
-                      disabled={uploadingFiles}
-                      onChange={(e) => {
-                        handleFileUpload(e.target.files);
-                        e.target.value = '';
-                      }}
-                    />
+
+                    {/* Option 2: Gallery or File Picker */}
+                    <div className="relative overflow-hidden flex items-center justify-center gap-2.5 px-4 py-3.5 bg-white hover:bg-slate-50 active:bg-slate-100 border-2 border-slate-300 text-slate-800 rounded-xl cursor-pointer transition-all shadow-xs group">
+                      <ImageIcon className="w-5 h-5 text-slate-600 shrink-0 pointer-events-none group-hover:scale-110 transition-transform" />
+                      <div className="text-left pointer-events-none">
+                        <p className="text-xs font-bold leading-tight">Upload from Gallery / Files</p>
+                        <p className="text-[10px] text-slate-500">Pick 1 or multiple photos (JPG, PNG)</p>
+                      </div>
+                      <input 
+                        id="mobile-gallery-picker"
+                        type="file" 
+                        multiple 
+                        accept="image/*,application/pdf"
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-30"
+                        disabled={uploadingFiles || hasExistingSubmission}
+                        onChange={(e) => {
+                          handleFileUpload(e.target.files);
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
                   </div>
 
-                  {/* Option 2: Gallery or File Picker */}
-                  <div className="relative overflow-hidden flex items-center justify-center gap-2.5 px-4 py-3.5 bg-white hover:bg-slate-50 active:bg-slate-100 border-2 border-slate-300 text-slate-800 rounded-xl cursor-pointer transition-all shadow-xs group">
-                    <ImageIcon className="w-5 h-5 text-slate-600 shrink-0 pointer-events-none group-hover:scale-110 transition-transform" />
-                    <div className="text-left pointer-events-none">
-                      <p className="text-xs font-bold leading-tight">Upload from Gallery / Files</p>
-                      <p className="text-[10px] text-slate-500">Pick 1 or multiple photos (JPG, PNG)</p>
+                  {/* Option 3: Unified Tap to Browse or Drag & Drop Zone (Works on Mobile & Desktop) */}
+                  <div 
+                    className="relative overflow-hidden border-2 border-dashed border-indigo-200 hover:border-indigo-400 active:border-indigo-500 rounded-xl p-3.5 text-center bg-indigo-50/30 hover:bg-indigo-50/60 flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (e.dataTransfer.files) {
+                        handleFileUpload(e.dataTransfer.files);
+                      }
+                    }}
+                  >
+                    {uploadingFiles ? (
+                      <Loader2 className="w-5 h-5 animate-spin text-indigo-600 pointer-events-none" />
+                    ) : (
+                      <UploadCloud className="w-5 h-5 text-indigo-500 pointer-events-none" />
+                    )}
+                    <div className="pointer-events-none text-left sm:text-center">
+                      <p className="text-xs font-medium text-slate-700">
+                        {uploadingFiles ? 'Optimizing & attaching photos...' : 'Tap to browse or drag & drop files here'}
+                      </p>
+                      <p className="text-[10px] text-slate-400">
+                        Works on mobile and PC • JPG, PNG, WEBP auto-compressed in HD
+                      </p>
                     </div>
                     <input 
-                      id="mobile-gallery-picker"
                       type="file" 
                       multiple 
                       accept="image/*,application/pdf"
                       className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-30"
-                      disabled={uploadingFiles}
+                      disabled={uploadingFiles || hasExistingSubmission}
                       onChange={(e) => {
                         handleFileUpload(e.target.files);
                         e.target.value = '';
@@ -1932,44 +1998,7 @@ designer02@soie.in`;
                     />
                   </div>
                 </div>
-
-                {/* Option 3: Unified Tap to Browse or Drag & Drop Zone (Works on Mobile & Desktop) */}
-                <div 
-                  className="relative overflow-hidden border-2 border-dashed border-indigo-200 hover:border-indigo-400 active:border-indigo-500 rounded-xl p-3.5 text-center bg-indigo-50/30 hover:bg-indigo-50/60 flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (e.dataTransfer.files) {
-                      handleFileUpload(e.dataTransfer.files);
-                    }
-                  }}
-                >
-                  {uploadingFiles ? (
-                    <Loader2 className="w-5 h-5 animate-spin text-indigo-600 pointer-events-none" />
-                  ) : (
-                    <UploadCloud className="w-5 h-5 text-indigo-500 pointer-events-none" />
-                  )}
-                  <div className="pointer-events-none text-left sm:text-center">
-                    <p className="text-xs font-medium text-slate-700">
-                      {uploadingFiles ? 'Optimizing & attaching photos...' : 'Tap to browse or drag & drop files here'}
-                    </p>
-                    <p className="text-[10px] text-slate-400">
-                      Works on mobile and PC • JPG, PNG, WEBP auto-compressed in HD
-                    </p>
-                  </div>
-                  <input 
-                    type="file" 
-                    multiple 
-                    accept="image/*,application/pdf"
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-30"
-                    disabled={uploadingFiles}
-                    onChange={(e) => {
-                      handleFileUpload(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                </div>
-              </div>
+              )}
 
               {/* Attachment Preview Grid */}
               {attachments.length > 0 && (
@@ -2029,17 +2058,19 @@ designer02@soie.in`;
                             )}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeAttachment(att.id);
-                          }}
-                          className="absolute top-1 right-1 h-6 w-6 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-destructive transition-colors shadow-sm z-10"
-                          title="Remove attachment"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+                        {!hasExistingSubmission && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeAttachment(att.id);
+                            }}
+                            className="absolute top-1 right-1 h-6 w-6 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-destructive transition-colors shadow-sm z-10"
+                            title="Remove attachment"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -2049,20 +2080,32 @@ designer02@soie.in`;
           </CardContent>
         </Card>
 
-        <Button 
-          type="submit" 
-          className="w-full h-12 text-lg font-medium shadow-md shadow-primary/20 hover:shadow-lg transition-all"
-          disabled={submitting}
-        >
-          {submitting ? (
-            <div className="flex items-center gap-2">
-              <Loader2 className="w-5 h-5 animate-spin" />
-              Submitting Feedback...
-            </div>
-          ) : (
-            "Complete Response"
-          )}
-        </Button>
+        {hasExistingSubmission ? (
+          <div className="w-full rounded-xl bg-emerald-50 border border-emerald-200 px-5 py-4 text-center space-y-1">
+            <p className="text-sm font-bold text-emerald-900 flex items-center justify-center gap-2">
+              <Lock className="w-4 h-4 text-emerald-700" />
+              Response Locked — Already Submitted for Round {round}
+            </p>
+            <p className="text-xs text-emerald-700">
+              You have already submitted feedback using this link. Contact your SOIE coordinator if any correction is needed.
+            </p>
+          </div>
+        ) : (
+          <Button 
+            type="submit" 
+            className="w-full h-12 text-lg font-medium shadow-md shadow-primary/20 hover:shadow-lg transition-all"
+            disabled={submitting}
+          >
+            {submitting ? (
+              <div className="flex items-center gap-2">
+                <Loader2 className="w-5 h-5 animate-spin" />
+                Submitting Feedback...
+              </div>
+            ) : (
+              "Complete Response"
+            )}
+          </Button>
+        )}
       </form>
 
       {/* Full-screen photo zoom modal for attachments */}

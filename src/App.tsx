@@ -103,6 +103,17 @@ export default function App() {
     setActiveTab('form');
   };
 
+  // Always open a fresh, blank Fit Request Form (never stick on a previous edit/round)
+  const handleOpenNewForm = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('mode');
+    url.searchParams.delete('submissionId');
+    url.searchParams.delete('round');
+    window.history.replaceState({}, '', url);
+    setUrlVersion(v => v + 1);
+    setActiveTab('form');
+  };
+
   // Fetch model pool once at app level with local cache
   const fetchModelPool = async (updatedData?: any[]) => {
     if (updatedData && Array.isArray(updatedData)) {
@@ -259,7 +270,7 @@ export default function App() {
             >
               <button
                 type="button"
-                onClick={() => setActiveTab('form')}
+                onClick={handleOpenNewForm}
                 className={`px-3.5 py-2 rounded-md text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
                   activeTab === 'form'
                     ? 'bg-[#8a3546] text-white shadow-xs'
@@ -327,6 +338,7 @@ export default function App() {
               modelPool={modelPool}
               loadingModels={loadingModels}
               refreshModels={fetchModelPool}
+              onResetNewForm={handleOpenNewForm}
             />
           </div>
         )}

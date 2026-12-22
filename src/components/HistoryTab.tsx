@@ -266,6 +266,7 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [seriesFilter, setSeriesFilter] = useState('ALL');
+  const [sortOrder, setSortOrder] = useState<'pending_first' | 'submitted_first' | 'newest'>('pending_first');
   const [currentPage, setCurrentPage] = useState(1);
   const [refreshing, setRefreshing] = useState(false);
   const [hoveredSubId, setHoveredSubId] = useState<string | null>(null);
@@ -368,6 +369,22 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
         (typeof rData.comments === 'string' && rData.comments.trim()) ||
         rData.submitted_at ||
         (Array.isArray(rData.attachments) && rData.attachments.length > 0)
+    );
+  };
+
+  const isAssignedToRound = (assignment: any, round: string): boolean => {
+    if (!assignment) return false;
+    // Round 1 includes all models created on the style for backward compatibility
+    if (round === '1') return true;
+    const rd = getRoundObj(assignment, round);
+    if (!rd) return false;
+    return Boolean(
+      rd.given_for_fit_date ||
+        rd.color ||
+        rd.link ||
+        rd.sheet_synced ||
+        rd.email_sent ||
+        hasRoundFeedback(assignment, round)
     );
   };
 
@@ -893,7 +910,7 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
 
   const filteredSubmissions = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return submissions.filter((s) => {
+    const list = submissions.filter((s) => {
       if (seriesFilter !== 'ALL' && s.series !== seriesFilter) return false;
 
       if (!q) return true;
@@ -907,11 +924,35 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
       );
       return inStyle || inDesc || inType || inSeries || inModels;
     });
-  }, [submissions, searchTerm, seriesFilter]);
+
+    if (sortOrder === 'newest') {
+      return [...list].sort(
+        (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+    }
+
+    return [...list].sort((a, b) => {
+      const aRound = getLatestActiveRound(a);
+      const bRound = getLatestActiveRound(b);
+      const aModels = (a.assignments || []).filter((m) => isAssignedToRound(m, aRound));
+      const bModels = (b.assignments || []).filter((m) => isAssignedToRound(m, bRound));
+      const aSubmitted = aModels.filter((m) => hasRoundFeedback(m, aRound)).length;
+      const bSubmitted = bModels.filter((m) => hasRoundFeedback(m, bRound)).length;
+      const aPending = Math.max(0, aModels.length - aSubmitted);
+      const bPending = Math.max(0, bModels.length - bSubmitted);
+
+      if (sortOrder === 'pending_first') {
+        if (bPending !== aPending) return bPending - aPending;
+      } else if (sortOrder === 'submitted_first') {
+        if (bSubmitted !== aSubmitted) return bSubmitted - aSubmitted;
+      }
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+  }, [submissions, searchTerm, seriesFilter, sortOrder]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, seriesFilter]);
+  }, [searchTerm, seriesFilter, sortOrder]);
 
   const totalPages = Math.max(1, Math.ceil(filteredSubmissions.length / ITEMS_PER_PAGE));
   const pagedSubmissions = useMemo(() => {
@@ -991,7 +1032,7 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
           </div>
 
           <Select value={seriesFilter} onValueChange={setSeriesFilter}>
-            <SelectTrigger className="h-9 w-40 bg-white text-xs border-[#dfd4d8] text-[#3a262c]">
+            <SelectTrigger className="h-9 w-36 bg-white text-xs border-[#dfd4d8] text-[#3a262c]">
               <SelectValue placeholder="All Series" />
             </SelectTrigger>
             <SelectContent>
@@ -1003,6 +1044,23 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                   {series}
                 </SelectItem>
               ))}
+            </SelectContent>
+          </Select>
+
+          <Select value={sortOrder} onValueChange={(v: any) => setSortOrder(v)}>
+            <SelectTrigger className="h-9 w-40 bg-white text-xs border-[#dfd4d8] text-[#3a262c]">
+              <SelectValue placeholder="Sort Order" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="pending_first" className="text-xs">
+                Pending First
+              </SelectItem>
+              <SelectItem value="submitted_first" className="text-xs">
+                Feedback Submitted First
+              </SelectItem>
+              <SelectItem value="newest" className="text-xs">
+                Newest Created
+              </SelectItem>
             </SelectContent>
           </Select>
 
@@ -1048,9 +1106,23 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
               </thead>
               <tbody>
                 {pagedSubmissions.map((sub, subIdx) => {
-                  const list = sub.assignments || [];
-                  const rowCount = Math.max(1, list.length);
                   const latestRound = getLatestActiveRound(sub);
+                  const rawList = sub.assignments || [];
+                  // Sort models within each style based on selected order (Pending / Feedback Submitted)
+                  const list = [...rawList].sort((a, b) => {
+                    const aIn = isAssignedToRound(a, latestRound);
+                    const bIn = isAssignedToRound(b, latestRound);
+                    if (aIn !== bIn) return aIn ? -1 : 1;
+                    const aDone = hasRoundFeedback(a, latestRound);
+                    const bDone = hasRoundFeedback(b, latestRound);
+                    if (sortOrder === 'submitted_first') {
+                      if (aDone !== bDone) return aDone ? -1 : 1;
+                    } else if (sortOrder === 'pending_first') {
+                      if (aDone !== bDone) return aDone ? 1 : -1;
+                    }
+                    return String(a.model_name || '').localeCompare(String(b.model_name || ''));
+                  });
+                  const rowCount = Math.max(1, list.length);
                   const isHovered = hoveredSubId === sub.id;
                   const groupBg = isHovered
                     ? 'bg-[#fdf5f7]'
@@ -1063,7 +1135,8 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                       {(list.length > 0 ? list : [null]).map((model, mIdx) => {
                         const isFirst = mIdx === 0;
                         const isLast = mIdx === rowCount - 1;
-                        const modelDone = model ? hasRoundFeedback(model, latestRound) : false;
+                        const inRound = model ? isAssignedToRound(model, latestRound) : false;
+                        const modelDone = model && inRound ? hasRoundFeedback(model, latestRound) : false;
 
                         return (
                           <tr
@@ -1140,19 +1213,27 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                                     )}
                                     <span
                                       className={`text-[10px] font-semibold tabular-nums whitespace-nowrap flex items-center gap-0.5 ${
-                                        modelDone ? 'text-emerald-700' : 'text-[#9b8a90]'
+                                        modelDone
+                                          ? 'text-emerald-700'
+                                          : !inRound
+                                          ? 'text-[#b2a2a8]'
+                                          : 'text-amber-700'
                                       }`}
                                       title={
                                         modelDone
-                                          ? `Round ${latestRound} feedback received`
+                                          ? `Round ${latestRound} feedback submitted`
+                                          : !inRound
+                                          ? `Not included in Round ${latestRound}`
                                           : `Round ${latestRound} feedback pending`
                                       }
                                     >
                                       {modelDone ? (
                                         <>
                                           <CheckCircle2 className="w-3 h-3 shrink-0" />
-                                          <span>R{latestRound} Done</span>
+                                          <span>R{latestRound} Feedback Submitted</span>
                                         </>
+                                      ) : !inRound ? (
+                                        <span>Not in R{latestRound}</span>
                                       ) : (
                                         <span>R{latestRound} Pending</span>
                                       )}
@@ -1474,10 +1555,25 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#f2eaed]">
-                        {list.map((a) => {
+                        {[...list]
+                          .sort((a, b) => {
+                            const aIn = isAssignedToRound(a, detailTab);
+                            const bIn = isAssignedToRound(b, detailTab);
+                            if (aIn !== bIn) return aIn ? -1 : 1;
+                            const aDone = hasRoundFeedback(a, detailTab);
+                            const bDone = hasRoundFeedback(b, detailTab);
+                            if (sortOrder === 'submitted_first') {
+                              if (aDone !== bDone) return aDone ? -1 : 1;
+                            } else if (sortOrder === 'pending_first') {
+                              if (aDone !== bDone) return aDone ? 1 : -1;
+                            }
+                            return String(a.model_name || '').localeCompare(String(b.model_name || ''));
+                          })
+                          .map((a) => {
                           const synced = isAssignmentSynced(activeSubmission, a);
                           const isSyncing = syncingMap[a.id] || false;
-                          const feedbackDone = hasRoundFeedback(a, detailTab);
+                          const inThisRound = isAssignedToRound(a, detailTab);
+                          const feedbackDone = inThisRound && hasRoundFeedback(a, detailTab);
                           const photoCount = getRoundAttachmentsCount(a, detailTab);
                           const remindedAt = reminderSentMap[`${a.id}_r${detailTab}`];
 
@@ -1516,14 +1612,20 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                                 <div className="space-y-0.5 text-xs">
                                   <div
                                     className={`font-semibold flex items-center gap-1 ${
-                                      feedbackDone ? 'text-emerald-700' : 'text-amber-700'
+                                      feedbackDone
+                                        ? 'text-emerald-700'
+                                        : !inThisRound
+                                        ? 'text-[#9b8a90]'
+                                        : 'text-amber-700'
                                     }`}
                                   >
                                     {feedbackDone ? (
                                       <>
                                         <CheckCircle2 className="w-3 h-3 shrink-0" />
-                                        <span>Feedback Received</span>
+                                        <span>Feedback Submitted</span>
                                       </>
+                                    ) : !inThisRound ? (
+                                      <span>Not assigned in R{detailTab}</span>
                                     ) : (
                                       <>
                                         <Clock className="w-3 h-3 shrink-0" />

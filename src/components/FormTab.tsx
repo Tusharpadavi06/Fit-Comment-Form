@@ -42,9 +42,32 @@ interface FormTabProps {
   modelPool: ModelListItem[];
   loadingModels: boolean;
   refreshModels: () => Promise<void>;
+  onResetNewForm?: () => void;
 }
 
-export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProps) {
+const hasRoundAssignmentData = (rd: any): boolean => {
+  if (!rd || typeof rd !== 'object') return false;
+  return Boolean(
+    rd.given_for_fit_date ||
+      rd.color ||
+      rd.link ||
+      rd.sheet_synced ||
+      rd.email_sent ||
+      rd.received_date ||
+      rd.fit_date ||
+      rd.comments_date ||
+      rd.comments_received_date ||
+      rd.before_wash ||
+      rd.after_wash ||
+      rd.fabric_trims ||
+      rd.feedback ||
+      rd.comments ||
+      rd.submitted_at ||
+      (Array.isArray(rd.attachments) && rd.attachments.length > 0)
+  );
+};
+
+export function FormTab({ modelPool, loadingModels, refreshModels, onResetNewForm }: FormTabProps) {
   const [typeOfSample, setTypeOfSample] = useState('');
   const [styleNo, setStyleNo] = useState('');
   const [description, setDescription] = useState('');
@@ -354,7 +377,19 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
 
       if (finalAss && finalAss.length > 0) {
         console.log(`Found ${finalAss.length} assignments for this submission`);
-        const mappedAssignments = finalAss.map((a: any) => {
+        const roundKey = `round${round}`;
+        const isLaterRound = Number(round) > 1;
+        // If this later round already has models assigned, pre-select ONLY those models for this round!
+        const hasAnyInTargetRound = isLaterRound
+          ? finalAss.some((a: any) => hasRoundAssignmentData(a?.[roundKey] || a?.[`round_${round}`]))
+          : true;
+
+        const filteredForRound =
+          isLaterRound && hasAnyInTargetRound
+            ? finalAss.filter((a: any) => hasRoundAssignmentData(a?.[roundKey] || a?.[`round_${round}`]))
+            : finalAss;
+
+        const mappedAssignments = filteredForRound.map((a: any) => {
           const r1 = a.round1 || {};
           const r2 = a.round2 || {};
           const r3 = a.round3 || {};
@@ -369,13 +404,12 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
           if (round === '4') currentColor = r4.color || a.color || '';
           if (round === '5') currentColor = r5.color || a.color || '';
 
-          // Use current round date if available, otherwise blank
-          let currentDate = a.given_for_fit_date || '';
-          if (round === '1') currentDate = r1.given_for_fit_date || currentDate;
-          if (round === '2') currentDate = r2.given_for_fit_date || currentDate;
-          if (round === '3') currentDate = r3.given_for_fit_date || currentDate;
-          if (round === '4') currentDate = r4.given_for_fit_date || currentDate;
-          if (round === '5') currentDate = r5.given_for_fit_date || currentDate;
+          // Use current round date if available, otherwise blank (do not copy Round 1 date into a fresh Round 2–5!)
+          let currentDate = round === '1' ? (r1.given_for_fit_date || a.given_for_fit_date || '') : '';
+          if (round === '2') currentDate = r2.given_for_fit_date || '';
+          if (round === '3') currentDate = r3.given_for_fit_date || '';
+          if (round === '4') currentDate = r4.given_for_fit_date || '';
+          if (round === '5') currentDate = r5.given_for_fit_date || '';
 
           // CRITICAL: Ensure model name and email are present. Fallback to modelPool lookup if db record is missing them.
           let mName = a.model_name || '';
@@ -394,7 +428,7 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
 
           return {
             id: a.id,
-            modelId: a.model_id,
+            modelId: a.model_id || modelPool.find(m => m.email?.toLowerCase() === mEmail.toLowerCase())?.id || '',
             modelName: mName,
             modelEmail: mEmail,
             color: currentColor,
@@ -1048,13 +1082,6 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
                     <Badge variant="secondary" className="bg-white border text-[10px] font-bold uppercase">{a.color} • {a.size}</Badge>
                   </div>
                   
-          <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-amber-800 text-xs mb-4">
-            <p className="font-bold flex items-center gap-1 mb-1">
-              <Info className="w-3 h-3" /> Important: 403 Forbidden Error?
-            </p>
-            <p>If models see a 403 error, make sure you are using the <strong>Shared App URL</strong> (from the Share menu) and not the development URL.</p>
-          </div>
-
           <div className="space-y-4 pt-2 border-t border-slate-200/50">
                     <div className="space-y-1.5">
                       <Label className="text-[10px] text-slate-400 font-bold uppercase">Round 1 (Main Response)</Label>
@@ -1120,8 +1147,36 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
               ✏️ Edit / Correct Details
             </Button>
 
-            <Button variant="ghost" className="text-primary hover:bg-primary/5" onClick={() => setLastSubmission(null)}>
-              Submit another response
+            <Button
+              variant="ghost"
+              className="text-primary hover:bg-primary/5"
+              onClick={() => {
+                if (onResetNewForm) {
+                  onResetNewForm();
+                } else {
+                  const url = new URL(window.location.href);
+                  url.searchParams.delete('mode');
+                  url.searchParams.delete('submissionId');
+                  url.searchParams.delete('round');
+                  window.history.replaceState({}, '', url);
+                  setLastSubmission(null);
+                  setEditMode(false);
+                  setExistingSubmissionId(null);
+                  setCurrentRound('1');
+                  setTypeOfSample('');
+                  setStyleNo('');
+                  setDescription('');
+                  setSharedColor('');
+                  setSharedSize('');
+                  setAssignments([]);
+                  setSamplePhoto(null);
+                  setDeletedAssignmentIds([]);
+                  setDeletedModelNames({});
+                  setConfirmDeleteUnchecked(false);
+                }
+              }}
+            >
+              Submit New Fit Request
             </Button>
             {Number(lastSubmission.round) < 5 && (
               <Button variant="outline" className="text-slate-600 border-slate-200" onClick={() => {
@@ -1146,13 +1201,14 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
               <div>
                 <h3 className="text-base font-semibold text-[#231b1e] flex items-center gap-2">
                   <RefreshCw className="w-4 h-4 text-[#8a3546]" />
-                  Round Selection
+                  Round Selection (Style {styleNo || '—'})
                 </h3>
                 <p className="text-xs text-[#6b5c61] mt-0.5">
-                  Select a round to update details or initiate the next fitting stage.
+                  Add new models or uncheck models not needed for Round {currentRound} — previous round data stays 100% safe.
                 </p>
               </div>
-              <div className="flex gap-1 bg-[#f5f1f2] p-1 rounded-lg border border-[#e8dfe2] self-stretch md:self-auto">
+              <div className="flex flex-wrap items-center gap-2 self-stretch md:self-auto">
+                <div className="flex gap-1 bg-[#f5f1f2] p-1 rounded-lg border border-[#e8dfe2]">
                 {['1', '2', '3', '4', '5'].map((r) => (
                   <button
                     key={r}
@@ -1175,6 +1231,36 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
                     Round {r}
                   </button>
                 ))}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (onResetNewForm) {
+                      onResetNewForm();
+                    } else {
+                      const url = new URL(window.location.href);
+                      url.searchParams.delete('mode');
+                      url.searchParams.delete('submissionId');
+                      url.searchParams.delete('round');
+                      window.history.replaceState({}, '', url);
+                      setEditMode(false);
+                      setExistingSubmissionId(null);
+                      setCurrentRound('1');
+                      setTypeOfSample('');
+                      setStyleNo('');
+                      setDescription('');
+                      setSharedColor('');
+                      setSharedSize('');
+                      setAssignments([]);
+                      setSamplePhoto(null);
+                    }
+                  }}
+                  className="h-8 px-3 text-xs font-semibold border-[#dfd4d8] text-[#8a3546] hover:bg-[#fdf5f7] whitespace-nowrap"
+                >
+                  + New Form
+                </Button>
               </div>
             </div>
           </div>

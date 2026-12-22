@@ -224,6 +224,20 @@ export function ReminderMailModal({
     );
   };
 
+  const isModelAssignedToRound = (a: any, r: string): boolean => {
+    if (r === '1') return true;
+    const rd = a?.[`round${r}`] || a?.[`round_${r}`];
+    if (!rd) return false;
+    return Boolean(
+      rd.given_for_fit_date ||
+        rd.color ||
+        rd.link ||
+        rd.sheet_synced ||
+        rd.email_sent ||
+        hasModelRoundFeedback(a, r)
+    );
+  };
+
   // Initialize selected models when modal opens
   useEffect(() => {
     if (!isOpen || !submission) return;
@@ -233,11 +247,12 @@ export function ReminderMailModal({
       setSelectedIds([initialAssignmentId]);
       setPreviewId(initialAssignmentId);
     } else {
-      // Pre-select models that haven't submitted feedback for the chosen round yet
-      const pending = (submission.assignments || []).filter(
-        (a) => !hasModelRoundFeedback(a, targetRound)
+      // Pre-select ONLY models assigned to the chosen round who haven't submitted feedback yet
+      const inRound = (submission.assignments || []).filter((a) =>
+        isModelAssignedToRound(a, targetRound)
       );
-      const defaultIds = (pending.length > 0 ? pending : submission.assignments || []).map((a) => a.id);
+      const pending = inRound.filter((a) => !hasModelRoundFeedback(a, targetRound));
+      const defaultIds = (pending.length > 0 ? pending : inRound).map((a) => a.id);
       setSelectedIds(defaultIds);
       setPreviewId(defaultIds[0] || submission.assignments?.[0]?.id || null);
     }

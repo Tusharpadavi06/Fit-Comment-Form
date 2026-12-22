@@ -291,6 +291,24 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
   >([]);
   const [zoomIndex, setZoomIndex] = useState(0);
 
+  // Explicit delete confirmation dialog state (prevents accidental 1-click deletion)
+  const [deleteConfirm, setDeleteConfirm] = useState<
+    | {
+        mode: 'single';
+        subId: string;
+        styleNo: string;
+        assignmentId: string;
+        modelName: string;
+      }
+    | {
+        mode: 'unsynced';
+        sub: Submission;
+        models: string[];
+      }
+    | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
+
   // Load reminder timestamps
   useEffect(() => {
     try {
@@ -1415,7 +1433,13 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                           type="button"
                           size="sm"
                           variant="outline"
-                          onClick={() => handleDeleteAllUnsynced(activeSubmission)}
+                          onClick={() =>
+                            setDeleteConfirm({
+                              mode: 'unsynced',
+                              sub: activeSubmission,
+                              models: unsyncedList.map((m) => m.model_name),
+                            })
+                          }
                           className="h-7 px-2.5 text-xs font-medium border-rose-200 text-rose-700 hover:bg-rose-50 cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3 mr-1" />
@@ -1579,7 +1603,13 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                                     size="icon"
                                     variant="ghost"
                                     onClick={() =>
-                                      handleDeleteModel(activeSubmission.id, a.id, a.model_name)
+                                      setDeleteConfirm({
+                                        mode: 'single',
+                                        subId: activeSubmission.id,
+                                        styleNo: activeSubmission.style_number,
+                                        assignmentId: a.id,
+                                        modelName: a.model_name,
+                                      })
                                     }
                                     className="h-7 w-7 text-[#a29398] hover:text-[#c8323e] hover:bg-rose-50 cursor-pointer"
                                     title={`Remove ${a.model_name}`}
@@ -1701,6 +1731,80 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
           });
         }}
       />
+
+      {/* Delete Confirmation Modal (Prevents Accidental Removal) */}
+      <Dialog open={Boolean(deleteConfirm)} onOpenChange={(open) => !open && !deleting && setDeleteConfirm(null)}>
+        <DialogContent className="sm:max-w-md border border-[#e5d8dc]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold text-[#231b1e]">
+              <AlertTriangle className="w-4 h-4 text-rose-600" />
+              Confirm Remove from History
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#5b4d52] pt-1 leading-relaxed">
+              {deleteConfirm?.mode === 'single' ? (
+                <>
+                  Are you sure you want to remove <strong>{deleteConfirm.modelName}</strong> from Style{' '}
+                  <strong className="font-mono">{deleteConfirm.styleNo}</strong>?
+                </>
+              ) : deleteConfirm?.mode === 'unsynced' ? (
+                <>
+                  Are you sure you want to remove <strong>{deleteConfirm.models.length}</strong> unsynced model(s) (
+                  <strong>{deleteConfirm.models.join(', ')}</strong>) from Style{' '}
+                  <strong className="font-mono">{deleteConfirm.sub.style_number}</strong>?
+                </>
+              ) : null}
+              <span className="block mt-2 text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                Note: This deletes the record from the app History databases (Supabase &amp; Firestore) only. Google Sheet rows are not deleted.
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={deleting}
+              onClick={() => setDeleteConfirm(null)}
+              className="h-8 px-3 text-xs border-[#dfd4d8]"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={deleting}
+              onClick={async () => {
+                if (!deleteConfirm) return;
+                setDeleting(true);
+                try {
+                  if (deleteConfirm.mode === 'single') {
+                    await handleDeleteModel(
+                      deleteConfirm.subId,
+                      deleteConfirm.assignmentId,
+                      deleteConfirm.modelName
+                    );
+                  } else {
+                    await handleDeleteAllUnsynced(deleteConfirm.sub);
+                  }
+                } finally {
+                  setDeleting(false);
+                  setDeleteConfirm(null);
+                }
+              }}
+              className="h-8 px-3.5 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white"
+            >
+              {deleting ? (
+                <>
+                  <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                  Removing...
+                </>
+              ) : (
+                'Yes, Remove'
+              )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Full-screen photo zoom modal */}
       <ImageZoomModal

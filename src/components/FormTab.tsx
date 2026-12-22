@@ -59,6 +59,8 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
   const [existingSubmissionId, setExistingSubmissionId] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [deletedAssignmentIds, setDeletedAssignmentIds] = useState<string[]>([]);
+  const [deletedModelNames, setDeletedModelNames] = useState<Record<string, string>>({});
+  const [confirmDeleteUnchecked, setConfirmDeleteUnchecked] = useState(false);
   const [showConfirmClear, setShowConfirmClear] = useState(false);
   const [notifyModelsOnUpdate, setNotifyModelsOnUpdate] = useState<boolean>(true);
 
@@ -242,6 +244,8 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
   const loadExistingSubmission = async (id: string, round: string) => {
     setLoadingData(true);
     setDeletedAssignmentIds([]);
+    setDeletedModelNames({});
+    setConfirmDeleteUnchecked(false);
     try {
       console.log(`Loading submission: ${id} for Round ${round}`);
       
@@ -425,10 +429,11 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
       const modelAssignment = assignments.find(a => a.modelId === model.id);
       
       if (editMode && modelAssignment) {
-        // Find if this assignment was likely from DB
-        // We can check if it's already in the table and not newly added in this session
-        // A better way is to check the deletedAssignmentIds tracking
-        setDeletedAssignmentIds(prev => [...prev, modelAssignment.id]);
+        setDeletedAssignmentIds(prev => (prev.includes(modelAssignment.id) ? prev : [...prev, modelAssignment.id]));
+        setDeletedModelNames(prev => ({
+          ...prev,
+          [modelAssignment.id]: modelAssignment.modelName || model.name || 'Model',
+        }));
       }
 
       if (assignments.length > 1) {
@@ -443,6 +448,12 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
       const aId = existingSubmissionId ? getDeterministicId(existingSubmissionId, model.email) : uuidv4();
       // If this model was previously unchecked in this edit session, do NOT delete it on save
       setDeletedAssignmentIds(prev => prev.filter(id => id !== aId));
+      setDeletedModelNames(prev => {
+        if (!prev[aId]) return prev;
+        const next = { ...prev };
+        delete next[aId];
+        return next;
+      });
       
       const newAssignment: AssignmentRow = { 
         id: aId, 
@@ -804,20 +815,24 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
         });
       } catch (e) {}
 
-      // 2c. Handle Deletions (Supabase & Firestore) — never delete any ID that is currently active
+      // 2c. Handle Deletions ONLY when the user explicitly opted in via confirmation checkbox
       if (editMode && deletedAssignmentIds.length > 0) {
         const activeIds = new Set(assignmentsWithLinks.map(a => a.id));
         const idsToDelete: string[] = Array.from(new Set<string>(deletedAssignmentIds)).filter(
           (id): id is string => Boolean(id) && !activeIds.has(id)
         );
-        if (idsToDelete.length > 0) {
-          console.log("Deleting assignments:", idsToDelete);
+        if (confirmDeleteUnchecked && idsToDelete.length > 0) {
+          console.log("Deleting user-confirmed assignments:", idsToDelete);
           await supabase.from('assignments').delete().in('id', idsToDelete);
           safeFirestoreWrite(async () => {
             await Promise.all(idsToDelete.map(delId => deleteDoc(doc(db, 'assignments', delId))));
           });
+        } else if (idsToDelete.length > 0) {
+          console.log("Preserving unchecked existing assignments safely in database:", idsToDelete);
         }
         setDeletedAssignmentIds([]);
+        setDeletedModelNames({});
+        setConfirmDeleteUnchecked(false);
       }
 
       // 3. Google Sheets Sync (Sequential with delay to prevent Google Apps Script lock timeouts)
@@ -1730,6 +1745,33 @@ export function FormTab({ modelPool, loadingModels, refreshModels }: FormTabProp
             )}
           </div>
         </div>
+
+        {/* Safety Notice for Unchecked Existing Models in Edit Mode */}
+        {editMode && (() => {
+          const activeIds = new Set(assignments.filter(a => a.modelId).map(a => a.id));
+          const uncheckedIds = Array.from(new Set(deletedAssignmentIds)).filter(id => id && !activeIds.has(id));
+          if (uncheckedIds.length === 0) return null;
+          const uncheckedNames = uncheckedIds.map(id => deletedModelNames[id] || 'Model').join(', ');
+          return (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 space-y-2">
+              <p className="text-xs text-amber-900 leading-relaxed">
+                <strong>Safety Protection:</strong> You unchecked <strong>{uncheckedIds.length}</strong> existing model{uncheckedIds.length > 1 ? 's' : ''} ({uncheckedNames}). By default, they will stay <strong>safe in History</strong> with all their previous feedback intact.
+              </p>
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="confirmDeleteUnchecked"
+                  checked={confirmDeleteUnchecked}
+                  onChange={e => setConfirmDeleteUnchecked(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-amber-400 accent-rose-600 cursor-pointer"
+                />
+                <Label htmlFor="confirmDeleteUnchecked" className="text-xs text-rose-800 font-medium cursor-pointer">
+                  Also permanently delete {uncheckedIds.length > 1 ? 'these models' : 'this model'} from History
+                </Label>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Form Footer Actions */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pt-2">

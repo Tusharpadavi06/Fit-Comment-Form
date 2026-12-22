@@ -8,7 +8,7 @@ import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Textarea } from './ui/textarea';
 import { Badge } from './ui/badge';
-import { Loader2, CheckCircle2, Info, Calendar as CalendarIcon, MessageSquare, UploadCloud, X, FileText, Paperclip, Download, Copy, Send, Printer, Eye, EyeOff, ZoomIn, Maximize2, Camera, Image as ImageIcon, Lock } from 'lucide-react';
+import { Loader2, CheckCircle2, Info, Calendar as CalendarIcon, MessageSquare, UploadCloud, X, FileText, Paperclip, Download, Copy, Send, Printer, Eye, EyeOff, ZoomIn, Maximize2, Camera, Image as ImageIcon, Lock, Unlock } from 'lucide-react';
 import { toast } from 'sonner';
 import { saveToGoogleSheets } from '../services/googleSheetsService';
 import { getSeriesFromStyleNumber, getDeterministicId } from '../lib/series-utils';
@@ -397,6 +397,7 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [hasExistingSubmission, setHasExistingSubmission] = useState(false);
+  const [isReopenedForEdit, setIsReopenedForEdit] = useState(false);
   const [showReportPreview, setShowReportPreview] = useState(false);
 
   const sampleGarmentPhoto = React.useMemo(() => {
@@ -611,32 +612,77 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
           return Promise.race([worker(), timeout]);
         };
 
-        // Step 1: Query Supabase first (lightning fast, single roundtrip)
+        // Step 1: Query Supabase and Firestore concurrently so admin Unlock/Re-lock updates
+        // are always picked up immediately even if only one backend updated cleanly.
         let subData: any = null;
         let assData: any = null;
 
-        const sbData = await fetchSupabase();
+        const [sbData, fsData] = await Promise.all([
+          fetchSupabase(),
+          fetchFirestore(),
+        ]);
+
+        const toMs = (v: any): number => {
+          if (!v) return 0;
+          if (typeof v === 'number') return v;
+          if (typeof v === 'string') {
+            const t = Date.parse(v);
+            return Number.isNaN(t) ? 0 : t;
+          }
+          if (typeof v?.toMillis === 'function') return v.toMillis();
+          if (typeof v?.seconds === 'number') return v.seconds * 1000;
+          return 0;
+        };
+
+        const mergeRoundLockState = (supaRd: any, fsRd: any) => {
+          const base = { ...(fsRd || {}), ...(supaRd || {}) };
+          if (!supaRd && !fsRd) return null;
+          const unlockedAt = Math.max(toMs(supaRd?.unlocked_at), toMs(fsRd?.unlocked_at));
+          const relockedAt = Math.max(toMs(supaRd?.relocked_at), toMs(fsRd?.relocked_at));
+          const submittedAt = Math.max(
+            toMs(supaRd?.submitted_at || supaRd?.submittedAt),
+            toMs(fsRd?.submitted_at || fsRd?.submittedAt)
+          );
+          const eitherUnlocked = supaRd?.is_locked === false || fsRd?.is_locked === false;
+          if (eitherUnlocked && unlockedAt >= Math.max(relockedAt, submittedAt)) {
+            base.is_locked = false;
+            base.unlocked_at = toMs(supaRd?.unlocked_at) >= toMs(fsRd?.unlocked_at)
+              ? supaRd?.unlocked_at
+              : fsRd?.unlocked_at;
+          } else if (supaRd?.is_locked === true || fsRd?.is_locked === true || relockedAt > unlockedAt) {
+            base.is_locked = true;
+          }
+          return base;
+        };
+
         if (sbData) {
           subData = sbData.sub;
           assData = sbData.ass;
         }
 
-        // Step 2: Query Firestore if Supabase didn't find both records OR is missing sample_photo_url/series
-        if (!subData || !assData || !subData?.sample_photo_url || !subData?.series) {
-          const fsData = await fetchFirestore();
-          if (fsData) {
-            if (!subData) {
-              subData = fsData.sub;
-            } else if (fsData.sub) {
-              subData.sample_photo_url = subData.sample_photo_url || fsData.sub.sample_photo_url;
-              subData.series = subData.series || fsData.sub.series;
-            }
-            if (!assData) {
-              assData = fsData.ass;
-            } else if (fsData.ass) {
-              assData.sample_photo_url = assData.sample_photo_url || fsData.ass.sample_photo_url;
-              assData.series = assData.series || fsData.ass.series;
-            }
+        if (fsData) {
+          if (!subData) {
+            subData = fsData.sub;
+          } else if (fsData.sub) {
+            subData.sample_photo_url = subData.sample_photo_url || fsData.sub.sample_photo_url;
+            subData.series = subData.series || fsData.sub.series;
+          }
+          if (!assData) {
+            assData = fsData.ass;
+          } else if (fsData.ass) {
+            assData.sample_photo_url = assData.sample_photo_url || fsData.ass.sample_photo_url;
+            assData.series = assData.series || fsData.ass.series;
+            (['1', '2', '3', '4', '5'] as const).forEach((rNum) => {
+              const supaRd = assData[`round${rNum}`] || assData[`round_${rNum}`];
+              const fsRd = fsData.ass[`round${rNum}`] || fsData.ass[`round_${rNum}`];
+              if (supaRd || fsRd) {
+                const mergedRd = mergeRoundLockState(supaRd, fsRd);
+                if (mergedRd) {
+                  assData[`round${rNum}`] = mergedRd;
+                  assData[`round_${rNum}`] = mergedRd;
+                }
+              }
+            });
           }
         }
 
@@ -771,15 +817,20 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
     setFabricTrims('');
     setAttachments([]);
     setHasExistingSubmission(false);
+    setIsReopenedForEdit(false);
 
     // Current active round saved data pre-fill (if already submitted/saved previously in this round)
     let loadedReceivedDate = '';
     let loadedCommentsDate = '';
     let foundExisting = false;
+    let explicitlyUnlocked = false;
     
     for (const key of currentRoundKeys) {
       if (assignmentData[key]) {
         const roundData = assignmentData[key];
+        if (roundData.is_locked === false) {
+          explicitlyUnlocked = true;
+        }
         if (roundData.received_date || roundData.receivedDate || roundData.fit_date) {
           loadedReceivedDate = roundData.received_date || roundData.receivedDate || roundData.fit_date || '';
           foundExisting = true;
@@ -809,8 +860,13 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
       }
     }
     
-    if (foundExisting) {
+    if (foundExisting && explicitlyUnlocked) {
+      // Admin reopened this round for correction — keep form editable with existing values pre-filled
+      setHasExistingSubmission(false);
+      setIsReopenedForEdit(true);
+    } else if (foundExisting) {
       setHasExistingSubmission(true);
+      setIsReopenedForEdit(false);
     }
 
     setReceivedDate(ddmmyyyyToYyyymmdd(loadedReceivedDate));
@@ -944,6 +1000,7 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
 
       // Show success state early & lock form in memory
       setHasExistingSubmission(true);
+      setIsReopenedForEdit(false);
       setCompleted(true);
       toast.success('Submission Successful!');
 
@@ -962,6 +1019,8 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
           fabric_trims: fabricTrims,
           color: color || assignmentData.color || assignmentData.modelColor,
           attachments: attachments.map(a => ({ id: a.id, name: a.name, size: a.size, type: a.type, dataUrl: a.dataUrl })),
+          is_locked: true,
+          unlocked_at: null,
           submitted_at: serverTimestamp()
         };
 
@@ -999,6 +1058,8 @@ export function ModelResponseView({ submissionId, assignmentId, round }: ModelRe
               type: a.type, 
               dataUrl: a.dataUrl // Crucial: Store image dataUrl so photos are saved in Supabase
             })),
+            is_locked: true,
+            unlocked_at: null,
             submitted_at: new Date().toISOString()
           };
           
@@ -1606,6 +1667,23 @@ designer02@soie.in`;
           <div className="h-full bg-indigo-600 animate-pulse w-full" />
         </div>
       )}
+      {/* Unlocked for Correction Banner */}
+      {isReopenedForEdit && !hasExistingSubmission && (
+        <div className="no-print bg-amber-50 border border-amber-300 rounded-2xl p-4 shadow-sm flex items-start gap-3">
+          <div className="h-9 w-9 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 mt-0.5">
+            <Unlock className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-amber-950">
+              Re-opened for Correction ({getRoundName(round)})
+            </p>
+            <p className="text-xs text-amber-800 mt-0.5">
+              Your coordinator unlocked this link so you can correct your feedback. Your previous details are pre-filled below — once you submit again, this form will lock automatically.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Locked Submission Banner & Report Preview Toggle */}
       {hasExistingSubmission && (
         <div className="no-print bg-emerald-50/95 border border-emerald-200 rounded-2xl p-4 md:p-5 shadow-sm space-y-3">
@@ -2101,6 +2179,8 @@ designer02@soie.in`;
                 <Loader2 className="w-5 h-5 animate-spin" />
                 Submitting Feedback...
               </div>
+            ) : isReopenedForEdit ? (
+              "Update & Re-submit Feedback"
             ) : (
               "Complete Response"
             )}

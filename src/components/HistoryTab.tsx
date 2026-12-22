@@ -44,6 +44,8 @@ import {
   ChevronRight,
   Eye,
   Clock,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ImageZoomModal } from './ImageZoomModal';
@@ -310,6 +312,16 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
   >(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Unlock / Re-lock confirmation dialog state (lets coordinator reopen a mistakenly locked response)
+  const [unlockConfirm, setUnlockConfirm] = useState<{
+    subId: string;
+    styleNo: string;
+    assignment: any;
+    round: string;
+    targetLocked: boolean;
+  } | null>(null);
+  const [togglingLock, setTogglingLock] = useState(false);
+
   // Load reminder timestamps
   useEffect(() => {
     try {
@@ -370,6 +382,24 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
         rData.submitted_at ||
         (Array.isArray(rData.attachments) && rData.attachments.length > 0)
     );
+  };
+
+  const toMillis = (v: any): number => {
+    if (!v) return 0;
+    if (typeof v === 'number') return v;
+    if (typeof v === 'string') {
+      const t = Date.parse(v);
+      return Number.isNaN(t) ? 0 : t;
+    }
+    if (typeof v?.toMillis === 'function') return v.toMillis();
+    if (typeof v?.seconds === 'number') return v.seconds * 1000;
+    return 0;
+  };
+
+  const isRoundUnlocked = (assignment: any, round: string): boolean => {
+    const rData = getRoundObj(assignment, round);
+    if (!rData) return false;
+    return rData.is_locked === false;
   };
 
   const isAssignedToRound = (assignment: any, round: string): boolean => {
@@ -624,6 +654,96 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
     }
   };
 
+  const handleToggleRoundLock = async (
+    subId: string,
+    assignment: any,
+    round: string,
+    targetLocked: boolean
+  ) => {
+    const roundKey = `round${round}`;
+    const fbRoundKey = `round_${round}`;
+    const nowIso = new Date().toISOString();
+    const existingRound = getRoundObj(assignment, round) || {};
+    const updatedRound = {
+      ...existingRound,
+      is_locked: targetLocked,
+      unlocked_at: targetLocked ? null : nowIso,
+      relocked_at: targetLocked ? nowIso : existingRound.relocked_at || null,
+    };
+
+    try {
+      let supaOk = false;
+      let fsOk = false;
+
+      // 1. Update Supabase (preserving all existing feedback & attachment data)
+      try {
+        const { error } = await supabase
+          .from('assignments')
+          .update({ [roundKey]: updatedRound })
+          .eq('id', assignment.id);
+        if (!error) {
+          supaOk = true;
+        } else {
+          console.warn('Supabase lock toggle error:', error.message);
+        }
+      } catch (e) {
+        console.warn('Supabase lock toggle exception:', e);
+      }
+
+      // 2. Update Firestore (both roundN and round_N keys for full compatibility)
+      try {
+        await safeFirestoreWrite(async () => {
+          await setDoc(
+            doc(db, 'assignments', assignment.id),
+            {
+              id: assignment.id,
+              submission_id: subId,
+              [roundKey]: updatedRound,
+              [fbRoundKey]: updatedRound,
+            },
+            { merge: true }
+          );
+          fsOk = true;
+        });
+      } catch (e) {
+        console.warn('Firestore lock toggle exception:', e);
+      }
+
+      // 3. Clear stale local cache for this assignment if opened on same browser
+      try {
+        localStorage.removeItem(`fit_cache_ass_${assignment.id}`);
+      } catch (e) {}
+
+      // 4. Update React state immediately
+      setSubmissions((prev) =>
+        prev.map((s) => {
+          if (s.id !== subId) return s;
+          return {
+            ...s,
+            assignments: s.assignments?.map((a) =>
+              a.id === assignment.id
+                ? { ...a, [roundKey]: updatedRound, [fbRoundKey]: updatedRound }
+                : a
+            ),
+          };
+        })
+      );
+
+      if (supaOk || fsOk) {
+        toast.success(
+          targetLocked
+            ? `Round ${round} re-locked for ${assignment.model_name}.`
+            : `Round ${round} unlocked for ${assignment.model_name}. Same link is now editable.`
+        );
+      } else {
+        toast.error('Could not save lock change. Please check connection and try again.');
+      }
+    } catch (err) {
+      console.error('Toggle lock error:', err);
+      toast.error('Failed to update lock status');
+    }
+  };
+
   const handleDeleteAllUnsynced = async (sub: Submission) => {
     const unsynced = (sub.assignments || []).filter((a) => !isAssignmentSynced(sub, a));
     if (unsynced.length === 0) {
@@ -778,6 +898,34 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                           ? supaRound.attachments
                           : fsRound.attachments,
                     };
+                    // Resolve lock/unlock state across Supabase and Firestore using latest timestamp
+                    const unlockedAt = Math.max(
+                      toMillis(supaRound.unlocked_at),
+                      toMillis(fsRound.unlocked_at)
+                    );
+                    const relockedAt = Math.max(
+                      toMillis(supaRound.relocked_at),
+                      toMillis(fsRound.relocked_at)
+                    );
+                    const submittedAt = Math.max(
+                      toMillis(supaRound.submitted_at || supaRound.submittedAt),
+                      toMillis(fsRound.submitted_at || fsRound.submittedAt)
+                    );
+                    const eitherUnlocked =
+                      supaRound.is_locked === false || fsRound.is_locked === false;
+                    if (eitherUnlocked && unlockedAt >= Math.max(relockedAt, submittedAt)) {
+                      next[`round${r}`].is_locked = false;
+                      next[`round${r}`].unlocked_at =
+                        toMillis(supaRound.unlocked_at) >= toMillis(fsRound.unlocked_at)
+                          ? supaRound.unlocked_at
+                          : fsRound.unlocked_at;
+                    } else if (
+                      supaRound.is_locked === true ||
+                      fsRound.is_locked === true ||
+                      relockedAt > unlockedAt
+                    ) {
+                      next[`round${r}`].is_locked = true;
+                    }
                   }
                 });
                 return next;
@@ -1574,6 +1722,7 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                           const isSyncing = syncingMap[a.id] || false;
                           const inThisRound = isAssignedToRound(a, detailTab);
                           const feedbackDone = inThisRound && hasRoundFeedback(a, detailTab);
+                          const unlocked = feedbackDone && isRoundUnlocked(a, detailTab);
                           const photoCount = getRoundAttachmentsCount(a, detailTab);
                           const remindedAt = reminderSentMap[`${a.id}_r${detailTab}`];
 
@@ -1612,14 +1761,21 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                                 <div className="space-y-0.5 text-xs">
                                   <div
                                     className={`font-semibold flex items-center gap-1 ${
-                                      feedbackDone
+                                      unlocked
+                                        ? 'text-amber-700'
+                                        : feedbackDone
                                         ? 'text-emerald-700'
                                         : !inThisRound
                                         ? 'text-[#9b8a90]'
                                         : 'text-amber-700'
                                     }`}
                                   >
-                                    {feedbackDone ? (
+                                    {unlocked ? (
+                                      <>
+                                        <Unlock className="w-3 h-3 shrink-0" />
+                                        <span>Unlocked (Editable)</span>
+                                      </>
+                                    ) : feedbackDone ? (
                                       <>
                                         <CheckCircle2 className="w-3 h-3 shrink-0" />
                                         <span>Feedback Submitted</span>
@@ -1647,6 +1803,45 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
 
                               <td className="py-3 pl-3 pr-6 align-middle text-right">
                                 <div className="inline-flex items-center justify-end gap-1.5">
+                                  {feedbackDone && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() =>
+                                        setUnlockConfirm({
+                                          subId: activeSubmission.id,
+                                          styleNo: activeSubmission.style_number,
+                                          assignment: a,
+                                          round: detailTab,
+                                          targetLocked: unlocked,
+                                        })
+                                      }
+                                      className={`h-7 px-2.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                                        unlocked
+                                          ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                                          : 'border-slate-300 bg-white text-slate-700 hover:bg-amber-50 hover:border-amber-300 hover:text-amber-900'
+                                      }`}
+                                      title={
+                                        unlocked
+                                          ? `Re-lock Round ${detailTab} form for ${a.model_name}`
+                                          : `Unlock Round ${detailTab} form so ${a.model_name} can correct and resubmit`
+                                      }
+                                    >
+                                      {unlocked ? (
+                                        <>
+                                          <Lock className="w-3 h-3 mr-1" />
+                                          Re-lock
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Unlock className="w-3 h-3 mr-1" />
+                                          Unlock
+                                        </>
+                                      )}
+                                    </Button>
+                                  )}
+
                                   <Button
                                     type="button"
                                     size="sm"
@@ -1902,6 +2097,97 @@ export function HistoryTab({ onEdit }: HistoryTabProps) {
                 </>
               ) : (
                 'Yes, Remove'
+              )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Unlock / Re-lock Feedback Confirmation Modal */}
+      <Dialog
+        open={Boolean(unlockConfirm)}
+        onOpenChange={(open) => !open && !togglingLock && setUnlockConfirm(null)}
+      >
+        <DialogContent className="sm:max-w-md border border-[#e5d8dc]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold text-[#231b1e]">
+              {unlockConfirm?.targetLocked ? (
+                <Lock className="w-4 h-4 text-emerald-700" />
+              ) : (
+                <Unlock className="w-4 h-4 text-amber-600" />
+              )}
+              {unlockConfirm?.targetLocked
+                ? `Re-lock Round ${unlockConfirm?.round} Response?`
+                : `Unlock Round ${unlockConfirm?.round} Response?`}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#5b4d52] pt-1 leading-relaxed">
+              {unlockConfirm && (
+                <>
+                  {unlockConfirm.targetLocked ? (
+                    <>
+                      Lock <strong>{unlockConfirm.assignment.model_name}</strong>&apos;s Round{' '}
+                      <strong>{unlockConfirm.round}</strong> feedback for Style{' '}
+                      <strong className="font-mono">{unlockConfirm.styleNo}</strong>? Their link will become read-only again.
+                    </>
+                  ) : (
+                    <>
+                      Re-open <strong>{unlockConfirm.assignment.model_name}</strong>&apos;s Round{' '}
+                      <strong>{unlockConfirm.round}</strong> feedback link for Style{' '}
+                      <strong className="font-mono">{unlockConfirm.styleNo}</strong>?
+                      <span className="block mt-2 text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
+                        All previous comments, dates, and photos stay saved and pre-filled. Once the model submits again, the form will automatically lock back.
+                      </span>
+                    </>
+                  )}
+                </>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={togglingLock}
+              onClick={() => setUnlockConfirm(null)}
+              className="h-8 px-3 text-xs border-[#dfd4d8]"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={togglingLock}
+              onClick={async () => {
+                if (!unlockConfirm) return;
+                setTogglingLock(true);
+                try {
+                  await handleToggleRoundLock(
+                    unlockConfirm.subId,
+                    unlockConfirm.assignment,
+                    unlockConfirm.round,
+                    unlockConfirm.targetLocked
+                  );
+                } finally {
+                  setTogglingLock(false);
+                  setUnlockConfirm(null);
+                }
+              }}
+              className={`h-8 px-3.5 text-xs font-semibold text-white ${
+                unlockConfirm?.targetLocked
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-amber-600 hover:bg-amber-700'
+              }`}
+            >
+              {togglingLock ? (
+                <>
+                  <Loader2 className="w-3 h-3 mr-1 animate-spin" />
+                  Saving...
+                </>
+              ) : unlockConfirm?.targetLocked ? (
+                'Yes, Re-lock'
+              ) : (
+                'Yes, Unlock'
               )}
             </Button>
           </div>
